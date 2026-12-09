@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Roomst</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="6" fill="#2d7ff9" />
+            <rect x="6.5" y="8.5" width="7.2" height="7" rx="2" fill="#ffffff" />
+            <path d="M14.7 10.7L18 8.7v6.6l-3.3-2z" fill="#ffffff" />
+          </svg>
+          <span class="brand-name">Roomst</span>
+        </div>
+
+        <div class="header-right">
+          <div id="meeting-pill" class="meeting-pill hidden">
+            <span class="status-dot status-live" aria-hidden="true"></span>
+            <span class="meeting-pill-label">En sala</span>
+            <button id="focus-meeting-btn" type="button" class="pill-btn">Enfocar</button>
+            <button id="close-meeting-btn" type="button" class="pill-btn pill-btn-danger">Salir</button>
+          </div>
+
+          <button
+            id="settings-toggle-btn"
+            type="button"
+            class="icon-btn"
+            aria-expanded="false"
+            aria-controls="settings-drawer"
+            title="Ajustes"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+              <circle cx="9" cy="6" r="2" fill="var(--bg)" />
+              <circle cx="15" cy="12" r="2" fill="var(--bg)" />
+              <circle cx="10" cy="18" r="2" fill="var(--bg)" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="surface join-surface" aria-label="Unirse a una reunión">
+        <form id="join-form" novalidate>
+          <div class="command-row">
+            <div class="input-wrap">
+              <svg class="input-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <input
+                id="meeting-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                autofocus
+                placeholder="Pega un enlace de Zoom o escribe el ID…"
+                aria-label="Enlace de Zoom o ID de reunión"
+                required
+              />
+              <button id="paste-btn" type="button" class="inline-action" title="Pegar del portapapeles">
+                Pegar
+              </button>
+            </div>
+            <button id="join-btn" type="submit" class="btn-primary">
+              <span>Unirse</span>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="detected-bar" class="detected-bar hidden">
+            <div class="detected-info">
+              <span class="status-dot status-accent" aria-hidden="true"></span>
+              <span id="detected-id" class="mono"></span>
+              <span id="detected-meta" class="detected-meta"></span>
+            </div>
+            <button id="open-save-btn" type="button" class="text-btn">Guardar sala</button>
+          </div>
+
+          <div id="save-inline" class="save-inline hidden">
+            <input
+              id="save-label-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Nombre corto (ej. Daily, Clase…)"
+              aria-label="Nombre corto para guardar la sala"
+            />
+            <button id="confirm-save-btn" type="button" class="btn-subtle">Guardar</button>
+            <button id="cancel-save-btn" type="button" class="btn-ghost">Cancelar</button>
+          </div>
+
+          <div class="meta-grid">
+            <label class="mini-field">
+              <span>Tu nombre</span>
+              <input
+                id="name-input"
+                type="text"
+                autocomplete="name"
+                placeholder="Ej. Jackson"
+              />
+            </label>
+            <label class="mini-field">
+              <span>Código de acceso</span>
+              <input
+                id="passcode-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Opcional"
+              />
+            </label>
+          </div>
+
+          <div class="chips" role="group" aria-label="Preferencias al entrar">
+            <button id="chip-mute-audio" type="button" class="chip" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="1" y1="1" x2="23" y2="23" />
+                <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+                <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+                <line x1="12" y1="19" x2="12" y2="23" />
+              </svg>
+              <span>Mic silenciado</span>
+            </button>
+
+            <button id="chip-mute-video" type="button" class="chip" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10" />
+                <line x1="1" y1="1" x2="23" y2="23" />
+              </svg>
+              <span>Sin cámara</span>
+            </button>
+
+            <button id="chip-minimal" type="button" class="chip" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <line x1="3" y1="9" x2="21" y2="9" />
+              </svg>
+              <span>Vista limpia</span>
+            </button>
+          </div>
+
+          <div id="form-error" class="form-error hidden" role="alert"></div>
+        </form>
+      </section>
+
+      <section class="surface protocol-card" aria-label="Abrir enlaces de Zoom en Roomst">
+        <div class="protocol-copy">
+          <div class="protocol-title-row">
+            <span id="protocol-dot" class="status-dot" aria-hidden="true"></span>
+            <span class="protocol-title">Abrir enlaces de Zoom directo en Roomst</span>
+          </div>
+          <p id="protocol-desc" class="protocol-desc">Comprobando registro de Windows…</p>
+        </div>
+
+        <div class="protocol-actions">
+          <button id="protocol-repair-btn" type="button" class="btn-subtle hidden">Actualizar ruta</button>
+          <button
+            id="protocol-switch"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            aria-label="Interceptar enlaces de Zoom"
+            class="switch"
+          >
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+      </section>
+
+      <section id="settings-drawer" class="surface settings-drawer hidden" aria-label="Ajustes avanzados">
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Fluidez al compartir pantalla</div>
+            <div class="settings-hint">
+              Evita que Windows frene la captura cuando tapas o minimizas Roomst.
+            </div>
+          </div>
+          <button
+            id="switch-occlusion"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Fluidez al compartir pantalla"
+            class="switch"
+          >
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+
+        <div class="settings-divider"></div>
+
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Aceleración GPU de video</div>
+            <div class="settings-hint">
+              Codifica pantalla por hardware (Intel QuickSync / GPU) para reducir CPU.
+            </div>
+          </div>
+          <button
+            id="switch-gpu-accel"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Aceleración GPU de video"
+            class="switch"
+          >
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+
+        <div id="restart-banner" class="restart-banner hidden">
+          <span>Reinicia Roomst para aplicar los cambios del motor WebView2.</span>
+          <button id="restart-app-btn" type="button" class="btn-subtle">Reiniciar ahora</button>
+        </div>
+
+        <div class="settings-divider"></div>
+
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Permisos de cámara y micrófono</div>
+            <div class="settings-hint">Útil si denegaste el acceso por error en WebView2.</div>
+          </div>
+          <button id="reset-perms-btn" type="button" class="btn-subtle">Resetear</button>
+        </div>
+
+        <div class="settings-divider"></div>
+
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Cómo funcionan los enlaces del navegador</div>
+            <div class="settings-hint">
+              Al abrir un link de Zoom con la intercepción activa, tu navegador te preguntará si abrir
+              <strong>Roomst</strong>: marca <em>Recordar siempre</em> para entrar directo.
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-divider"></div>
+
+        <div class="settings-meta">
+          <span>En reunión: <kbd>Alt</kbd> + <kbd>M</kbd> alterna Vista limpia</span>
+          <span id="exe-path-meta" class="mono muted-truncate"></span>
+        </div>
+      </section>
+
+      <section class="rooms-section" aria-label="Salas guardadas">
+        <div class="section-header">
+          <h2>Salas guardadas</h2>
+          <span id="rooms-count" class="count">0</span>
+        </div>
+        <div id="rooms-list" class="rooms-list"></div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

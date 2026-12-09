@@ -1,0 +1,30 @@
+[package]
+name = "roomst"
+version = "0.2.0"
+description = "Lightweight Zoom desktop client powered by Tauri v2 and Edge WebView2"
+authors = ["Roomst"]
+edition = "2021"
+
+[lib]
+name = "roomst_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-single-instance = "2.5.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2.5.9"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

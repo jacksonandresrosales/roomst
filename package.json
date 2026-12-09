@@ -1,0 +1,22 @@
+{
+  "name": "roomst",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lightweight Zoom desktop client powered by Tauri v2 and Edge WebView2",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test:parser": "node --experimental-strip-types tests/zoomParser.test.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
