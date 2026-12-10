@@ -15,9 +15,9 @@
         "label": "main",
         "title": "Roomst",
         "width": 620,
-        "height": 640,
-        "minWidth": 460,
-        "minHeight": 500,
+        "height": 700,
+        "minWidth": 500,
+        "minHeight": 540,
         "resizable": true,
         "center": true
       }

@@ -70,6 +70,7 @@ pub struct MeetingWindowOptions {
     pub minimal_mode: bool,
     pub mute_audio: bool,
     pub mute_video: bool,
+    pub preferred_camera_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -548,6 +549,8 @@ fn build_meeting_init_script(
     let minimal = if options.minimal_mode { "true" } else { "false" };
     let mute_audio = if options.mute_audio { "true" } else { "false" };
     let mute_video = if options.mute_video { "true" } else { "false" };
+    let preferred_cam_json = serde_json::to_string(&options.preferred_camera_id)
+        .unwrap_or_else(|_| "null".to_string());
     let loop_json = default_loop
         .and_then(|l| {
             serde_json::to_string(&serde_json::json!({
@@ -565,7 +568,8 @@ fn build_meeting_init_script(
   const prefs = {{
     minimalMode: {minimal},
     muteAudio: {mute_audio},
-    muteVideo: {mute_video}
+    muteVideo: {mute_video},
+    preferredCameraId: {preferred_cam_json}
   }};
   const DEFAULT_LOOP = {loop_json};
 
@@ -821,7 +825,21 @@ fn build_meeting_init_script(
         return origGetUserMedia(constraints);
       }}
 
-      const realStream = await origGetUserMedia(constraints);
+      let finalConstraints = constraints;
+      if (prefs.preferredCameraId) {{
+        const v = constraints.video;
+        const hasDeviceId = typeof v === 'object' && v !== null && 'deviceId' in v && v.deviceId;
+        if (!hasDeviceId) {{
+          finalConstraints = {{
+            ...constraints,
+            video: typeof v === 'object' && v !== null
+              ? {{ ...v, deviceId: {{ ideal: prefs.preferredCameraId }} }}
+              : {{ deviceId: {{ ideal: prefs.preferredCameraId }} }}
+          }};
+        }}
+      }}
+
+      const realStream = await origGetUserMedia(finalConstraints);
       const realTrack = realStream.getVideoTracks()[0];
       if (!realTrack) return realStream;
 
@@ -880,6 +898,9 @@ fn build_meeting_init_script(
         height: cam.height,
         frameRate: 15
       }});
+      if (typeof realTrack.getCapabilities === 'function') {{
+        synthTrack.getCapabilities = () => realTrack.getCapabilities();
+      }}
 
       const origStop = synthTrack.stop.bind(synthTrack);
       synthTrack.stop = () => {{
@@ -931,35 +952,38 @@ fn build_meeting_init_script(
     #roomst-bar {{
       position: fixed;
       top: 8px;
-      right: 12px;
+      left: 50%;
+      transform: translateX(-50%);
       z-index: 2147483647;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      background: rgba(11, 13, 17, 0.84);
+      background: rgba(11, 13, 17, 0.88);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 999px;
-      padding: 3px 5px;
-      opacity: 0.42;
+      padding: 4px 6px;
+      opacity: 0.48;
       transition: opacity 0.15s ease;
       user-select: none;
+      white-space: nowrap;
     }}
     #roomst-bar[data-cam-mode="freeze"],
     #roomst-bar[data-cam-mode="gif"] {{
-      opacity: 0.92;
-      border-color: rgba(45, 127, 249, 0.55);
+      opacity: 0.94;
+      border-color: rgba(45, 127, 249, 0.6);
     }}
     #roomst-bar:hover {{
-      opacity: 0.98;
+      opacity: 0.99;
     }}
     #roomst-bar button {{
       border: none;
       background: transparent;
       color: #dbeafe;
       border-radius: 999px;
-      padding: 3px 8px;
-      font: 500 11px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      padding: 5px 10px;
+      font: 500 12px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
       cursor: pointer;
+      white-space: nowrap;
     }}
     #roomst-bar button:hover {{
       background: rgba(255, 255, 255, 0.12);
@@ -1106,6 +1130,7 @@ fn build_meeting_init_script(
         minimal = minimal,
         mute_audio = mute_audio,
         mute_video = mute_video,
+        preferred_cam_json = preferred_cam_json,
         loop_json = loop_json,
     )
 }

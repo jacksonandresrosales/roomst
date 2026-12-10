@@ -21,6 +21,7 @@ interface StoredPrefs {
   minimalMode: boolean;
   muteAudio: boolean;
   muteVideo: boolean;
+  preferredCameraId: string;
 }
 
 interface ProtocolHandlerStatus {
@@ -90,16 +91,15 @@ const savedLoopImg = document.getElementById("saved-loop-img") as HTMLImageEleme
 const savedLoopMeta = document.getElementById("saved-loop-meta") as HTMLDivElement;
 const exportLoopBtn = document.getElementById("export-loop-btn") as HTMLButtonElement;
 const clearLoopBtn = document.getElementById("clear-loop-btn") as HTMLButtonElement;
+const recCameraSelect = document.getElementById("rec-camera-select") as HTMLSelectElement;
+const camPreviewToggleBtn = document.getElementById("cam-preview-toggle-btn") as HTMLButtonElement;
+const recorderBox = document.getElementById("recorder-box") as HTMLDivElement;
 const recPreview = document.getElementById("rec-preview") as HTMLVideoElement;
-const recPlaceholder = document.getElementById("rec-placeholder") as HTMLDivElement;
-const openCamBtn = document.getElementById("open-cam-btn") as HTMLButtonElement;
-const recControls = document.getElementById("rec-controls") as HTMLDivElement;
 const recDuration = document.getElementById("rec-duration") as HTMLSelectElement;
 const recBoomerang = document.getElementById("rec-boomerang") as HTMLInputElement;
 const recProgressWrap = document.getElementById("rec-progress-wrap") as HTMLDivElement;
 const recProgressBar = document.getElementById("rec-progress-bar") as HTMLDivElement;
 const startRecBtn = document.getElementById("start-rec-btn") as HTMLButtonElement;
-const closeCamBtn = document.getElementById("close-cam-btn") as HTMLButtonElement;
 const switchOcclusion = document.getElementById("switch-occlusion") as HTMLButtonElement;
 const switchGpuAccel = document.getElementById("switch-gpu-accel") as HTMLButtonElement;
 const restartBanner = document.getElementById("restart-banner") as HTMLDivElement;
@@ -129,7 +129,13 @@ function loadPrefs(): StoredPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) {
-      return { displayName: "", minimalMode: true, muteAudio: true, muteVideo: false };
+      return {
+        displayName: "",
+        minimalMode: true,
+        muteAudio: true,
+        muteVideo: false,
+        preferredCameraId: "",
+      };
     }
     const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
     return {
@@ -137,9 +143,16 @@ function loadPrefs(): StoredPrefs {
       minimalMode: parsed.minimalMode ?? true,
       muteAudio: parsed.muteAudio ?? true,
       muteVideo: parsed.muteVideo ?? false,
+      preferredCameraId: parsed.preferredCameraId ?? "",
     };
   } catch {
-    return { displayName: "", minimalMode: true, muteAudio: true, muteVideo: false };
+    return {
+      displayName: "",
+      minimalMode: true,
+      muteAudio: true,
+      muteVideo: false,
+      preferredCameraId: "",
+    };
   }
 }
 
@@ -241,6 +254,7 @@ async function joinMeeting(
         minimalMode: prefs.minimalMode,
         muteAudio: prefs.muteAudio,
         muteVideo: prefs.muteVideo,
+        preferredCameraId: prefs.preferredCameraId || null,
       },
     });
     meetingPill.classList.remove("hidden");
@@ -390,6 +404,52 @@ async function refreshLoopInfo(): Promise<void> {
   }
 }
 
+async function refreshCameraDevices(): Promise<void> {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== "function") {
+    recCameraSelect.replaceChildren();
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "Cámara no disponible";
+    recCameraSelect.appendChild(opt);
+    recCameraSelect.disabled = true;
+    return;
+  }
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams = devices.filter((d) => d.kind === "videoinput");
+    recCameraSelect.replaceChildren();
+
+    if (cams.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Sin cámaras detectadas";
+      recCameraSelect.appendChild(opt);
+      recCameraSelect.disabled = true;
+      return;
+    }
+
+    recCameraSelect.disabled = false;
+    cams.forEach((cam, idx) => {
+      const opt = document.createElement("option");
+      opt.value = cam.deviceId;
+      opt.textContent = cam.label?.trim() || `Cámara ${idx + 1} (abre vista previa para ver nombre)`;
+      recCameraSelect.appendChild(opt);
+    });
+
+    const hasPreferred = cams.some((c) => c.deviceId && c.deviceId === prefs.preferredCameraId);
+    if (hasPreferred) {
+      recCameraSelect.value = prefs.preferredCameraId;
+    } else if (cams[0].deviceId) {
+      recCameraSelect.value = cams[0].deviceId;
+      prefs.preferredCameraId = cams[0].deviceId;
+      savePrefs();
+    }
+  } catch {
+    recCameraSelect.disabled = true;
+  }
+}
+
 function stopRecorderCamera(): void {
   if (recorderStream) {
     for (const t of recorderStream.getTracks()) {
@@ -398,26 +458,37 @@ function stopRecorderCamera(): void {
     recorderStream = null;
   }
   recPreview.srcObject = null;
-  recPreview.classList.add("hidden");
-  recControls.classList.add("hidden");
-  recPlaceholder.classList.remove("hidden");
+  recorderBox.classList.add("hidden");
+  camPreviewToggleBtn.textContent = "Abrir vista previa";
 }
 
 async function openRecorderCamera(): Promise<void> {
-  if (recorderStream) return;
+  stopRecorderCamera();
+  const selectedId = recCameraSelect.value || prefs.preferredCameraId;
+  const videoConstraints: MediaTrackConstraints = selectedId
+    ? { deviceId: { exact: selectedId }, width: { ideal: 640 }, height: { ideal: 360 } }
+    : { width: { ideal: 640 }, height: { ideal: 360 } };
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 360 } },
+      video: videoConstraints,
       audio: false,
     });
     recorderStream = stream;
     recPreview.srcObject = stream;
     await recPreview.play();
-    recPlaceholder.classList.add("hidden");
-    recPreview.classList.remove("hidden");
-    recControls.classList.remove("hidden");
+    recorderBox.classList.remove("hidden");
+    camPreviewToggleBtn.textContent = "Cerrar cámara";
+
+    const activeTrack = stream.getVideoTracks()[0];
+    const activeDeviceId = activeTrack?.getSettings?.().deviceId;
+    if (activeDeviceId) {
+      prefs.preferredCameraId = activeDeviceId;
+      savePrefs();
+    }
+    await refreshCameraDevices();
   } catch (err) {
-    showError(`No se pudo abrir la cámara para grabar: ${String(err)}`);
+    showError(`No se pudo abrir la cámara seleccionada: ${String(err)}`);
   }
 }
 
@@ -617,16 +688,33 @@ cameraToggleBtn.addEventListener("click", () => {
   if (!expanded) {
     settingsToggleBtn.setAttribute("aria-expanded", "false");
     settingsDrawer.classList.add("hidden");
+    void refreshCameraDevices();
   } else {
     stopRecorderCamera();
   }
 });
 
-openCamBtn.addEventListener("click", () => {
-  void openRecorderCamera();
+camPreviewToggleBtn.addEventListener("click", () => {
+  if (recorderStream) {
+    stopRecorderCamera();
+  } else {
+    void openRecorderCamera();
+  }
 });
 
-closeCamBtn.addEventListener("click", stopRecorderCamera);
+recCameraSelect.addEventListener("change", () => {
+  prefs.preferredCameraId = recCameraSelect.value;
+  savePrefs();
+  if (recorderStream) {
+    void openRecorderCamera();
+  }
+});
+
+if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
+  navigator.mediaDevices.addEventListener("devicechange", () => {
+    void refreshCameraDevices();
+  });
+}
 
 importGifBtn.addEventListener("click", () => {
   importGifInput.click();
@@ -658,7 +746,8 @@ importGifInput.addEventListener("change", async () => {
 startRecBtn.addEventListener("click", async () => {
   if (!recorderStream) return;
   startRecBtn.disabled = true;
-  closeCamBtn.disabled = true;
+  camPreviewToggleBtn.disabled = true;
+  recCameraSelect.disabled = true;
   recProgressBar.style.width = "0%";
   recProgressWrap.classList.remove("hidden");
 
@@ -686,7 +775,8 @@ startRecBtn.addEventListener("click", async () => {
     showError(`Error grabando GIF: ${String(err)}`);
   } finally {
     startRecBtn.disabled = false;
-    closeCamBtn.disabled = false;
+    camPreviewToggleBtn.disabled = false;
+    recCameraSelect.disabled = false;
     recProgressWrap.classList.add("hidden");
   }
 });
