@@ -7,6 +7,13 @@ use url::Url;
 
 #[cfg(windows)]
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+#[cfg(windows)]
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+};
+#[cfg(windows)]
+use windows_core::Interface;
 
 const PROTOCOL_SCHEMES: [&str; 2] = ["zoommtg", "zoomus"];
 const APP_IDENTIFIER: &str = "com.roomst.zoomlight";
@@ -25,6 +32,13 @@ struct PendingLaunchUrl(Mutex<Option<String>>);
 struct StoredCameraLoop {
     mime_type: String,
     data_base64: String,
+    size_bytes: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCameraLoopMeta {
+    mime_type: String,
     size_bytes: usize,
 }
 
@@ -349,18 +363,55 @@ fn load_engine_settings_from_path(path: Option<PathBuf>) -> EngineSettings {
 }
 
 fn build_webview2_args(settings: &EngineSettings) -> String {
-    let mut args: Vec<&'static str> = Vec::new();
+    let mut args: Vec<String> = vec![
+        "--disable-background-networking".into(),
+        "--disable-component-update".into(),
+        "--disable-domain-reliability".into(),
+        "--no-pings".into(),
+    ];
+    let mut disabled_features: Vec<&'static str> = vec![
+        "Translate",
+        "AutofillServerCommunication",
+        "OptimizationHints",
+    ];
     if settings.prevent_occlusion_throttle {
-        args.push("--disable-background-timer-throttling");
-        args.push("--disable-renderer-backgrounding");
-        args.push("--disable-backgrounding-occluded-windows");
-        args.push("--disable-features=CalculateNativeWinOcclusion");
+        args.push("--disable-background-timer-throttling".into());
+        args.push("--disable-renderer-backgrounding".into());
+        args.push("--disable-backgrounding-occluded-windows".into());
+        disabled_features.push("CalculateNativeWinOcclusion");
     }
+    args.push(format!("--disable-features={}", disabled_features.join(",")));
     if settings.hardware_video_accel {
-        args.push("--enable-gpu-rasterization");
-        args.push("--enable-features=WebRtcHwH264Encoding");
+        args.push("--enable-gpu-rasterization".into());
+        args.push("--enable-features=WebRtcHwH264Encoding".into());
     }
     args.join(" ")
+}
+
+#[cfg(windows)]
+fn set_window_memory_target_low(window: &tauri::WebviewWindow, low: bool) {
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    let _ = window.with_webview(move |webview| unsafe {
+        if let Ok(core) = webview.controller().CoreWebView2() {
+            if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+                let _ = core19.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn set_window_memory_target_low(_window: &tauri::WebviewWindow, _low: bool) {}
+
+#[tauri::command]
+fn set_launcher_memory_mode(app: AppHandle, high_perf: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        set_window_memory_target_low(&win, !high_perf);
+    }
 }
 
 #[tauri::command]
@@ -424,10 +475,79 @@ fn camera_loop_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("camera_loop.json"))
 }
 
+fn camera_loop_meta_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| format!("No se pudo localizar app_local_data_dir: {e}"))?;
+    Ok(dir.join("camera_loop_meta.json"))
+}
+
 fn load_stored_camera_loop(app: &AppHandle) -> Option<StoredCameraLoop> {
     let path = camera_loop_path(app).ok()?;
     let raw = fs::read_to_string(path).ok()?;
     serde_json::from_str::<StoredCameraLoop>(&raw).ok()
+}
+
+fn load_stored_camera_loop_meta(app: &AppHandle) -> Option<StoredCameraLoopMeta> {
+    let loop_path = camera_loop_path(app).ok()?;
+    if !loop_path.is_file() {
+        return None;
+    }
+    if let Ok(meta_path) = camera_loop_meta_path(app) {
+        if let Ok(raw) = fs::read_to_string(&meta_path) {
+            if let Ok(meta) = serde_json::from_str::<StoredCameraLoopMeta>(&raw) {
+                if is_allowed_loop_mime(&meta.mime_type) && meta.size_bytes > 0 {
+                    return Some(meta);
+                }
+            }
+        }
+    }
+    // One-time migration for existing camera_loop.json files without sidecar metadata
+    let stored = load_stored_camera_loop(app)?;
+    if !is_allowed_loop_mime(&stored.mime_type) || stored.data_base64.is_empty() {
+        return None;
+    }
+    let meta = StoredCameraLoopMeta {
+        mime_type: stored.mime_type,
+        size_bytes: stored.size_bytes,
+    };
+    if let Ok(meta_path) = camera_loop_meta_path(app) {
+        if let Ok(serialized) = serde_json::to_string(&meta) {
+            let _ = fs::write(meta_path, serialized);
+        }
+    }
+    Some(meta)
+}
+
+fn decode_base64_standard(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((input.len() / 4) * 3);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("Base64 inválido.".into()),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
 }
 
 fn is_allowed_loop_mime(mime: &str) -> bool {
@@ -435,7 +555,24 @@ fn is_allowed_loop_mime(mime: &str) -> bool {
 }
 
 #[tauri::command]
-fn get_camera_loop_info(app: AppHandle) -> CameraLoopInfo {
+fn get_camera_loop_info(app: AppHandle, include_data: Option<bool>) -> CameraLoopInfo {
+    if !include_data.unwrap_or(false) {
+        return match load_stored_camera_loop_meta(&app) {
+            Some(meta) => CameraLoopInfo {
+                has_loop: true,
+                mime_type: Some(meta.mime_type),
+                size_bytes: meta.size_bytes,
+                data_url: None,
+            },
+            None => CameraLoopInfo {
+                has_loop: false,
+                mime_type: None,
+                size_bytes: 0,
+                data_url: None,
+            },
+        };
+    }
+
     match load_stored_camera_loop(&app) {
         Some(stored) if is_allowed_loop_mime(&stored.mime_type) && !stored.data_base64.is_empty() => {
             let data_url = format!("data:{};base64,{}", stored.mime_type, stored.data_base64);
@@ -492,6 +629,16 @@ fn save_camera_loop(
         .map_err(|e| format!("Error serializando loop de cámara: {e}"))?;
     fs::write(&path, serialized).map_err(|e| format!("Error guardando loop: {e}"))?;
 
+    if let Ok(meta_path) = camera_loop_meta_path(&app) {
+        let meta = StoredCameraLoopMeta {
+            mime_type: mime.clone(),
+            size_bytes,
+        };
+        if let Ok(meta_json) = serde_json::to_string(&meta) {
+            let _ = fs::write(meta_path, meta_json);
+        }
+    }
+
     Ok(CameraLoopInfo {
         has_loop: true,
         mime_type: Some(mime.clone()),
@@ -506,12 +653,25 @@ fn clear_camera_loop(app: AppHandle) -> Result<CameraLoopInfo, String> {
     if path.exists() {
         fs::remove_file(&path).map_err(|e| format!("No se pudo eliminar el loop: {e}"))?;
     }
+    if let Ok(meta_path) = camera_loop_meta_path(&app) {
+        if meta_path.exists() {
+            let _ = fs::remove_file(meta_path);
+        }
+    }
     Ok(CameraLoopInfo {
         has_loop: false,
         mime_type: None,
         size_bytes: 0,
         data_url: None,
     })
+}
+
+#[tauri::command]
+fn export_saved_camera_loop(app: AppHandle, filename: String) -> Result<String, String> {
+    let stored = load_stored_camera_loop(&app)
+        .ok_or_else(|| "No hay ningún loop guardado para exportar.".to_string())?;
+    let bytes = decode_base64_standard(&stored.data_base64)?;
+    export_camera_loop_file(app, bytes, filename)
 }
 
 #[tauri::command]
@@ -1419,6 +1579,12 @@ pub fn run() {
                 let _ = win.set_focus();
             }
         }))
+        .setup(|app| {
+            if let Some(main_win) = app.get_webview_window("main") {
+                set_window_memory_target_low(&main_win, true);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             open_meeting_window,
             focus_meeting_window,
@@ -1429,11 +1595,13 @@ pub fn run() {
             set_zoom_protocol_handler,
             get_engine_settings,
             set_engine_settings,
+            set_launcher_memory_mode,
             restart_app,
             get_camera_loop_info,
             save_camera_loop,
             clear_camera_loop,
             export_camera_loop_file,
+            export_saved_camera_loop,
             has_blur_assets,
             get_blur_asset,
             save_blur_asset,
@@ -1446,17 +1614,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_webview2_args, extract_zoom_arg, is_allowed_blur_asset, is_allowed_loop_mime,
-        is_allowed_zoom_host, EngineSettings,
+        build_webview2_args, decode_base64_standard, extract_zoom_arg, is_allowed_blur_asset,
+        is_allowed_loop_mime, is_allowed_zoom_host, EngineSettings,
     };
 
     #[test]
     fn builds_expected_webview2_flags() {
         let all_on = build_webview2_args(&EngineSettings::default());
         assert!(all_on.contains("--disable-background-timer-throttling"));
-        assert!(all_on.contains("--disable-features=CalculateNativeWinOcclusion"));
+        assert!(all_on.contains("CalculateNativeWinOcclusion"));
         assert!(all_on.contains("--enable-gpu-rasterization"));
         assert!(all_on.contains("--enable-features=WebRtcHwH264Encoding"));
+        assert!(all_on.contains("--disable-background-networking"));
 
         let only_occlusion = build_webview2_args(&EngineSettings {
             prevent_occlusion_throttle: true,
@@ -1469,7 +1638,15 @@ mod tests {
             prevent_occlusion_throttle: false,
             hardware_video_accel: false,
         });
-        assert!(all_off.is_empty());
+        assert!(!all_off.contains("CalculateNativeWinOcclusion"));
+        assert!(!all_off.contains("--enable-gpu-rasterization"));
+        assert!(all_off.contains("--disable-background-networking"));
+    }
+
+    #[test]
+    fn decodes_standard_base64() {
+        assert_eq!(decode_base64_standard("R0lGODlh").unwrap(), b"GIF89a");
+        assert_eq!(decode_base64_standard("SGVsbG8=").unwrap(), b"Hello");
     }
 
     #[test]

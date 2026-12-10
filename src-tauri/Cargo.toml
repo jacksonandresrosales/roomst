@@ -21,6 +21,8 @@ url = "2.5.9"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56.0"
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
 
 [profile.release]
 panic = "abort"

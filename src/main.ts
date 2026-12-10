@@ -128,8 +128,9 @@ let engineSettings: EngineSettings = {
 };
 let recorderStream: MediaStream | null = null;
 let blurProcessor: BackgroundBlurProcessor | null = null;
-let lastLoopBytes: Uint8Array | null = null;
+let loopPreviewObjectUrl: string | null = null;
 let lastLoopMime: string | null = null;
+let deviceChangeAttached = false;
 let toastTimer: number | null = null;
 let lastParsed: ParsedZoomInput | null = null;
 
@@ -255,6 +256,7 @@ async function joinMeeting(
   });
 
   try {
+    closeCameraDrawer();
     await invoke("open_meeting_window", {
       options: {
         url,
@@ -385,37 +387,43 @@ async function updateEngineSettings(next: EngineSettings): Promise<void> {
   }
 }
 
+function revokeLoopPreviewUrl(): void {
+  if (loopPreviewObjectUrl) {
+    URL.revokeObjectURL(loopPreviewObjectUrl);
+    loopPreviewObjectUrl = null;
+  }
+}
+
+function unloadLoopPreviewMedia(): void {
+  savedLoopImg.classList.add("hidden");
+  savedLoopImg.removeAttribute("src");
+  savedLoopVideo.classList.add("hidden");
+  savedLoopVideo.pause();
+  savedLoopVideo.removeAttribute("src");
+  savedLoopVideo.load();
+  revokeLoopPreviewUrl();
+}
+
+function dataUrlToBlobUrl(dataUrl: string, fallbackMime: string): string {
+  const commaIdx = dataUrl.indexOf(",");
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const bytes = base64ToUint8(b64);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: fallbackMime });
+  return URL.createObjectURL(blob);
+}
+
 function renderLoopInfo(info: CameraLoopInfo): void {
   loopBadgeDot.classList.toggle("hidden", !info.hasLoop);
   loopBadgeDot.classList.toggle("status-live", info.hasLoop);
-  if (!info.hasLoop || !info.dataUrl) {
+  if (!info.hasLoop) {
     savedLoopCard.classList.add("hidden");
-    savedLoopImg.classList.add("hidden");
-    savedLoopImg.removeAttribute("src");
-    savedLoopVideo.classList.add("hidden");
-    savedLoopVideo.pause();
-    savedLoopVideo.removeAttribute("src");
+    unloadLoopPreviewMedia();
     exportLoopBtn.classList.add("hidden");
     lastLoopMime = null;
     return;
   }
 
   lastLoopMime = info.mimeType;
-  const isVideo = info.mimeType?.startsWith("video/") ?? false;
-  if (isVideo) {
-    savedLoopImg.classList.add("hidden");
-    savedLoopImg.removeAttribute("src");
-    savedLoopVideo.src = info.dataUrl;
-    savedLoopVideo.classList.remove("hidden");
-    void savedLoopVideo.play().catch(() => {});
-  } else {
-    savedLoopVideo.classList.add("hidden");
-    savedLoopVideo.pause();
-    savedLoopVideo.removeAttribute("src");
-    savedLoopImg.src = info.dataUrl;
-    savedLoopImg.classList.remove("hidden");
-  }
-
   const kb = Math.max(1, Math.round(info.sizeBytes / 1024));
   const typeLabel =
     info.mimeType === "video/webm"
@@ -429,15 +437,61 @@ function renderLoopInfo(info: CameraLoopInfo): void {
     info.mimeType !== "video/webm" && info.mimeType !== "image/gif",
   );
   savedLoopCard.classList.remove("hidden");
+
+  // Only decode/play media when the camera drawer is open and dataUrl was requested
+  const drawerVisible = !cameraDrawer.classList.contains("hidden");
+  if (!drawerVisible || !info.dataUrl) {
+    unloadLoopPreviewMedia();
+    return;
+  }
+
+  unloadLoopPreviewMedia();
+  const mime = info.mimeType || "video/webm";
+  const blobUrl = dataUrlToBlobUrl(info.dataUrl, mime);
+  loopPreviewObjectUrl = blobUrl;
+
+  if (mime.startsWith("video/")) {
+    savedLoopVideo.src = blobUrl;
+    savedLoopVideo.classList.remove("hidden");
+    void savedLoopVideo.play().catch(() => {});
+  } else {
+    savedLoopImg.src = blobUrl;
+    savedLoopImg.classList.remove("hidden");
+  }
 }
 
-async function refreshLoopInfo(): Promise<void> {
+async function refreshLoopInfo(includeData = false): Promise<void> {
   try {
-    const info = await invoke<CameraLoopInfo>("get_camera_loop_info");
+    const info = await invoke<CameraLoopInfo>("get_camera_loop_info", { includeData });
     renderLoopInfo(info);
   } catch {
     // Plain browser preview outside Tauri
   }
+}
+
+const handleDeviceChange = (): void => {
+  void refreshCameraDevices();
+};
+
+function setDeviceChangeSubscription(active: boolean): void {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.addEventListener !== "function") {
+    return;
+  }
+  if (active && !deviceChangeAttached) {
+    navigator.mediaDevices.addEventListener("devicechange", handleDeviceChange);
+    deviceChangeAttached = true;
+  } else if (!active && deviceChangeAttached) {
+    navigator.mediaDevices.removeEventListener("devicechange", handleDeviceChange);
+    deviceChangeAttached = false;
+  }
+}
+
+function closeCameraDrawer(): void {
+  cameraToggleBtn.setAttribute("aria-expanded", "false");
+  cameraDrawer.classList.add("hidden");
+  setDeviceChangeSubscription(false);
+  stopRecorderCamera();
+  unloadLoopPreviewMedia();
 }
 
 async function refreshCameraDevices(): Promise<void> {
@@ -491,6 +545,8 @@ function stopBlurEffect(): void {
     blurProcessor.dispose();
     blurProcessor = null;
   }
+  recBlurCanvas.width = 0;
+  recBlurCanvas.height = 0;
   recBlurCanvas.classList.add("hidden");
   recPreview.classList.remove("hidden");
   recBlurStatus.classList.add("hidden");
@@ -546,13 +602,16 @@ function stopRecorderCamera(): void {
     }
     recorderStream = null;
   }
+  recPreview.pause();
   recPreview.srcObject = null;
   recorderBox.classList.add("hidden");
   camPreviewToggleBtn.textContent = "Abrir vista previa";
+  void invoke("set_launcher_memory_mode", { highPerf: false }).catch(() => {});
 }
 
 async function openRecorderCamera(): Promise<void> {
   stopRecorderCamera();
+  void invoke("set_launcher_memory_mode", { highPerf: true }).catch(() => {});
   const selectedId = recCameraSelect.value || prefs.preferredCameraId;
   const videoConstraints: MediaTrackConstraints = selectedId
     ? { deviceId: { exact: selectedId }, width: { ideal: 1280 }, height: { ideal: 720 } }
@@ -767,22 +826,22 @@ settingsToggleBtn.addEventListener("click", () => {
   settingsToggleBtn.setAttribute("aria-expanded", String(!expanded));
   settingsDrawer.classList.toggle("hidden", expanded);
   if (!expanded) {
-    cameraToggleBtn.setAttribute("aria-expanded", "false");
-    cameraDrawer.classList.add("hidden");
-    stopRecorderCamera();
+    closeCameraDrawer();
   }
 });
 
 cameraToggleBtn.addEventListener("click", () => {
   const expanded = cameraToggleBtn.getAttribute("aria-expanded") === "true";
-  cameraToggleBtn.setAttribute("aria-expanded", String(!expanded));
-  cameraDrawer.classList.toggle("hidden", expanded);
   if (!expanded) {
+    cameraToggleBtn.setAttribute("aria-expanded", "true");
+    cameraDrawer.classList.remove("hidden");
     settingsToggleBtn.setAttribute("aria-expanded", "false");
     settingsDrawer.classList.add("hidden");
+    setDeviceChangeSubscription(true);
     void refreshCameraDevices();
+    void refreshLoopInfo(true);
   } else {
-    stopRecorderCamera();
+    closeCameraDrawer();
   }
 });
 
@@ -810,12 +869,6 @@ recBlurStrength.addEventListener("change", () => {
   blurProcessor?.setBlurStrength(Number(recBlurStrength.value) || 14);
 });
 
-if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
-  navigator.mediaDevices.addEventListener("devicechange", () => {
-    void refreshCameraDevices();
-  });
-}
-
 importGifBtn.addEventListener("click", () => {
   importGifInput.click();
 });
@@ -837,7 +890,6 @@ importGifInput.addEventListener("change", async () => {
       dataBase64: uint8ToBase64(buf),
       sizeBytes: buf.byteLength,
     });
-    lastLoopBytes = mime === "video/webm" || mime === "image/gif" ? buf : null;
     renderLoopInfo(info);
     showToast("Loop guardado. Disponible con Alt+G dentro de tus reuniones.");
   } catch (err) {
@@ -868,7 +920,6 @@ startRecBtn.addEventListener("click", async () => {
         recProgressBar.style.width = `${Math.round(pct)}%`;
       },
     });
-    lastLoopBytes = result.bytes;
     const info = await invoke<CameraLoopInfo>("save_camera_loop", {
       mimeType: result.mimeType,
       dataBase64: result.base64,
@@ -890,16 +941,9 @@ startRecBtn.addEventListener("click", async () => {
 
 exportLoopBtn.addEventListener("click", async () => {
   try {
-    let bytes = lastLoopBytes;
-    const activeSrc = lastLoopMime?.startsWith("video/") ? savedLoopVideo.src : savedLoopImg.src;
-    if (!bytes && activeSrc.startsWith("data:") && activeSrc.includes(";base64,")) {
-      bytes = base64ToUint8(activeSrc.split(",")[1] ?? "");
-    }
-    if (!bytes) return;
     const ext = lastLoopMime === "video/webm" ? "webm" : "gif";
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-    const savedPath = await invoke<string>("export_camera_loop_file", {
-      bytes: Array.from(bytes),
+    const savedPath = await invoke<string>("export_saved_camera_loop", {
       filename: `roomst-loop-${stamp}.${ext}`,
     });
     showToast(`Archivo guardado en ${savedPath}`);
@@ -910,7 +954,6 @@ exportLoopBtn.addEventListener("click", async () => {
 
 clearLoopBtn.addEventListener("click", async () => {
   try {
-    lastLoopBytes = null;
     const info = await invoke<CameraLoopInfo>("clear_camera_loop");
     renderLoopInfo(info);
     showToast("Loop eliminado.");
@@ -966,7 +1009,7 @@ async function init(): Promise<void> {
       invoke<boolean>("is_meeting_window_open"),
       refreshProtocolStatus(),
       refreshEngineSettings(),
-      refreshLoopInfo(),
+      refreshLoopInfo(false),
     ]);
     meetingPill.classList.toggle("hidden", !active);
 
