@@ -9,6 +9,9 @@ import {
   type ParsedZoomInput,
 } from "./zoomParser";
 
+type ThemePref = "light" | "dark" | "auto";
+type TabName = "rooms" | "camera" | "settings";
+
 interface SavedRoom {
   id: string;
   label: string;
@@ -23,6 +26,7 @@ interface StoredPrefs {
   muteAudio: boolean;
   muteVideo: boolean;
   preferredCameraId: string;
+  theme: ThemePref;
 }
 
 interface ProtocolHandlerStatus {
@@ -54,7 +58,35 @@ interface CameraLoopInfo {
 
 const ROOMS_KEY = "roomst.savedRooms.v1";
 const PREFS_KEY = "roomst.prefs.v1";
+const ROOM_COLORS = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b", "#ec4899"];
 
+/* Navigation & Theme */
+const tabBtnRooms = document.getElementById("tab-btn-rooms") as HTMLButtonElement;
+const tabBtnCamera = document.getElementById("tab-btn-camera") as HTMLButtonElement;
+const tabBtnSettings = document.getElementById("tab-btn-settings") as HTMLButtonElement;
+const tabRooms = document.getElementById("tab-rooms") as HTMLElement;
+const tabCamera = document.getElementById("tab-camera") as HTMLElement;
+const tabSettings = document.getElementById("tab-settings") as HTMLElement;
+const loopBadgeDot = document.getElementById("loop-badge-dot") as HTMLSpanElement;
+
+const themeToggleBtn = document.getElementById("theme-toggle-btn") as HTMLButtonElement;
+const themeIconMoon = document.getElementById("theme-icon-moon") as unknown as SVGElement;
+const themeIconSun = document.getElementById("theme-icon-sun") as unknown as SVGElement;
+const themeOptLight = document.getElementById("theme-opt-light") as HTMLButtonElement;
+const themeOptDark = document.getElementById("theme-opt-dark") as HTMLButtonElement;
+const themeOptAuto = document.getElementById("theme-opt-auto") as HTMLButtonElement;
+
+const protocolPill = document.getElementById("protocol-pill") as HTMLButtonElement;
+const protocolPillDot = document.getElementById("protocol-pill-dot") as HTMLSpanElement;
+const protocolPillText = document.getElementById("protocol-pill-text") as HTMLSpanElement;
+
+/* Meeting Active Pill */
+const meetingPill = document.getElementById("meeting-pill") as HTMLDivElement;
+const focusMeetingBtn = document.getElementById("focus-meeting-btn") as HTMLButtonElement;
+const closeMeetingBtn = document.getElementById("close-meeting-btn") as HTMLButtonElement;
+
+/* Tab 1: Join & Rooms */
+const heroIdentityMeta = document.getElementById("hero-identity-meta") as HTMLSpanElement;
 const form = document.getElementById("join-form") as HTMLFormElement;
 const meetingInput = document.getElementById("meeting-input") as HTMLInputElement;
 const pasteBtn = document.getElementById("paste-btn") as HTMLButtonElement;
@@ -74,28 +106,19 @@ const cancelSaveBtn = document.getElementById("cancel-save-btn") as HTMLButtonEl
 const chipMuteAudio = document.getElementById("chip-mute-audio") as HTMLButtonElement;
 const chipMuteVideo = document.getElementById("chip-mute-video") as HTMLButtonElement;
 const chipMinimal = document.getElementById("chip-minimal") as HTMLButtonElement;
+const formError = document.getElementById("form-error") as HTMLDivElement;
 
-const protocolDot = document.getElementById("protocol-dot") as HTMLSpanElement;
-const protocolDesc = document.getElementById("protocol-desc") as HTMLParagraphElement;
-const protocolSwitch = document.getElementById("protocol-switch") as HTMLButtonElement;
-const protocolRepairBtn = document.getElementById("protocol-repair-btn") as HTMLButtonElement;
+const roomsList = document.getElementById("rooms-list") as HTMLDivElement;
+const roomsCount = document.getElementById("rooms-count") as HTMLSpanElement;
+const bentoLoopStatus = document.getElementById("bento-loop-status") as HTMLDivElement;
+const openCameraStudioBtn = document.getElementById("open-camera-studio-btn") as HTMLButtonElement;
 
-const settingsToggleBtn = document.getElementById("settings-toggle-btn") as HTMLButtonElement;
-const settingsDrawer = document.getElementById("settings-drawer") as HTMLElement;
-const cameraToggleBtn = document.getElementById("camera-toggle-btn") as HTMLButtonElement;
-const cameraDrawer = document.getElementById("camera-drawer") as HTMLElement;
-const loopBadgeDot = document.getElementById("loop-badge-dot") as HTMLSpanElement;
-const importGifInput = document.getElementById("import-gif-input") as HTMLInputElement;
-const importGifBtn = document.getElementById("import-gif-btn") as HTMLButtonElement;
-const savedLoopCard = document.getElementById("saved-loop-card") as HTMLDivElement;
-const savedLoopImg = document.getElementById("saved-loop-img") as HTMLImageElement;
-const savedLoopVideo = document.getElementById("saved-loop-video") as HTMLVideoElement;
-const savedLoopMeta = document.getElementById("saved-loop-meta") as HTMLDivElement;
-const exportLoopBtn = document.getElementById("export-loop-btn") as HTMLButtonElement;
-const clearLoopBtn = document.getElementById("clear-loop-btn") as HTMLButtonElement;
+/* Tab 2: Camera HD Studio */
 const recCameraSelect = document.getElementById("rec-camera-select") as HTMLSelectElement;
 const camPreviewToggleBtn = document.getElementById("cam-preview-toggle-btn") as HTMLButtonElement;
-const recorderBox = document.getElementById("recorder-box") as HTMLDivElement;
+const importGifInput = document.getElementById("import-gif-input") as HTMLInputElement;
+const importGifBtn = document.getElementById("import-gif-btn") as HTMLButtonElement;
+const recorderPlaceholder = document.getElementById("recorder-placeholder") as HTMLDivElement;
 const recPreview = document.getElementById("rec-preview") as HTMLVideoElement;
 const recBlurCanvas = document.getElementById("rec-blur-canvas") as HTMLCanvasElement;
 const recBlurStatus = document.getElementById("rec-blur-status") as HTMLDivElement;
@@ -103,29 +126,39 @@ const recDuration = document.getElementById("rec-duration") as HTMLSelectElement
 const recCrossfade = document.getElementById("rec-crossfade") as HTMLInputElement;
 const recBlurToggle = document.getElementById("rec-blur-toggle") as HTMLInputElement;
 const recBlurStrength = document.getElementById("rec-blur-strength") as HTMLSelectElement;
+const startRecBtn = document.getElementById("start-rec-btn") as HTMLButtonElement;
 const recProgressWrap = document.getElementById("rec-progress-wrap") as HTMLDivElement;
 const recProgressBar = document.getElementById("rec-progress-bar") as HTMLDivElement;
-const startRecBtn = document.getElementById("start-rec-btn") as HTMLButtonElement;
+
+const savedLoopCard = document.getElementById("saved-loop-card") as HTMLDivElement;
+const savedLoopEmpty = document.getElementById("saved-loop-empty") as HTMLDivElement;
+const savedLoopImg = document.getElementById("saved-loop-img") as HTMLImageElement;
+const savedLoopVideo = document.getElementById("saved-loop-video") as HTMLVideoElement;
+const savedLoopMeta = document.getElementById("saved-loop-meta") as HTMLDivElement;
+const exportLoopBtn = document.getElementById("export-loop-btn") as HTMLButtonElement;
+const clearLoopBtn = document.getElementById("clear-loop-btn") as HTMLButtonElement;
+
+/* Tab 3: Settings */
+const protocolDot = document.getElementById("protocol-dot") as HTMLSpanElement;
+const protocolDesc = document.getElementById("protocol-desc") as HTMLDivElement;
+const protocolSwitch = document.getElementById("protocol-switch") as HTMLButtonElement;
+const protocolRepairBtn = document.getElementById("protocol-repair-btn") as HTMLButtonElement;
 const switchOcclusion = document.getElementById("switch-occlusion") as HTMLButtonElement;
 const switchGpuAccel = document.getElementById("switch-gpu-accel") as HTMLButtonElement;
 const restartBanner = document.getElementById("restart-banner") as HTMLDivElement;
 const restartAppBtn = document.getElementById("restart-app-btn") as HTMLButtonElement;
-const exePathMeta = document.getElementById("exe-path-meta") as HTMLSpanElement;
 const resetPermsBtn = document.getElementById("reset-perms-btn") as HTMLButtonElement;
+const exePathMeta = document.getElementById("exe-path-meta") as HTMLSpanElement;
 
-const formError = document.getElementById("form-error") as HTMLDivElement;
-const roomsList = document.getElementById("rooms-list") as HTMLDivElement;
-const roomsCount = document.getElementById("rooms-count") as HTMLSpanElement;
-const meetingPill = document.getElementById("meeting-pill") as HTMLDivElement;
-const focusMeetingBtn = document.getElementById("focus-meeting-btn") as HTMLButtonElement;
-const closeMeetingBtn = document.getElementById("close-meeting-btn") as HTMLButtonElement;
 const toastEl = document.getElementById("toast") as HTMLDivElement;
 
+let activeTab: TabName = "rooms";
 let prefs: StoredPrefs = loadPrefs();
 let engineSettings: EngineSettings = {
   preventOcclusionThrottle: true,
   hardwareVideoAccel: true,
 };
+let lastProtocolStatus: ProtocolHandlerStatus | null = null;
 let recorderStream: MediaStream | null = null;
 let blurProcessor: BackgroundBlurProcessor | null = null;
 let loopPreviewObjectUrl: string | null = null;
@@ -133,6 +166,8 @@ let lastLoopMime: string | null = null;
 let deviceChangeAttached = false;
 let toastTimer: number | null = null;
 let lastParsed: ParsedZoomInput | null = null;
+
+const systemDarkMedia = window.matchMedia("(prefers-color-scheme: dark)");
 
 function loadPrefs(): StoredPrefs {
   try {
@@ -144,15 +179,21 @@ function loadPrefs(): StoredPrefs {
         muteAudio: true,
         muteVideo: false,
         preferredCameraId: "",
+        theme: "light",
       };
     }
     const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
+    const theme: ThemePref =
+      parsed.theme === "dark" || parsed.theme === "auto" || parsed.theme === "light"
+        ? parsed.theme
+        : "light";
     return {
       displayName: parsed.displayName ?? "",
       minimalMode: parsed.minimalMode ?? true,
       muteAudio: parsed.muteAudio ?? true,
       muteVideo: parsed.muteVideo ?? false,
       preferredCameraId: parsed.preferredCameraId ?? "",
+      theme,
     };
   } catch {
     return {
@@ -161,6 +202,7 @@ function loadPrefs(): StoredPrefs {
       muteAudio: true,
       muteVideo: false,
       preferredCameraId: "",
+      theme: "light",
     };
   }
 }
@@ -168,6 +210,33 @@ function loadPrefs(): StoredPrefs {
 function savePrefs(): void {
   prefs.displayName = nameInput.value.trim();
   localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  syncIdentityMeta();
+}
+
+function resolveEffectiveTheme(theme: ThemePref): "light" | "dark" {
+  if (theme === "auto") {
+    return systemDarkMedia.matches ? "dark" : "light";
+  }
+  return theme;
+}
+
+function applyTheme(theme: ThemePref): void {
+  prefs.theme = theme;
+  const effective = resolveEffectiveTheme(theme);
+  document.documentElement.setAttribute("data-theme", effective);
+
+  themeIconMoon.classList.toggle("hidden", effective === "dark");
+  themeIconSun.classList.toggle("hidden", effective !== "dark");
+
+  themeOptLight.setAttribute("aria-pressed", String(theme === "light"));
+  themeOptDark.setAttribute("aria-pressed", String(theme === "dark"));
+  themeOptAuto.setAttribute("aria-pressed", String(theme === "auto"));
+}
+
+function syncIdentityMeta(): void {
+  const name = nameInput.value.trim() || "Sin nombre";
+  const code = passcodeInput.value.trim() ? "Con código" : "Código opcional";
+  heroIdentityMeta.textContent = `${name} · ${code}`;
 }
 
 function syncChips(): void {
@@ -213,6 +282,27 @@ function showError(message: string): void {
   formError.classList.remove("hidden");
 }
 
+function switchTab(next: TabName): void {
+  if (activeTab === "camera" && next !== "camera") {
+    cleanupCameraStudio();
+  }
+  activeTab = next;
+
+  tabBtnRooms.setAttribute("aria-selected", String(next === "rooms"));
+  tabBtnCamera.setAttribute("aria-selected", String(next === "camera"));
+  tabBtnSettings.setAttribute("aria-selected", String(next === "settings"));
+
+  tabRooms.classList.toggle("hidden", next !== "rooms");
+  tabCamera.classList.toggle("hidden", next !== "camera");
+  tabSettings.classList.toggle("hidden", next !== "settings");
+
+  if (next === "camera") {
+    setDeviceChangeSubscription(true);
+    void refreshCameraDevices();
+    void refreshLoopInfo(true);
+  }
+}
+
 function updateDetectedState(): void {
   showError("");
   const parsed = parseZoomInput(meetingInput.value);
@@ -221,6 +311,7 @@ function updateDetectedState(): void {
   if (!parsed) {
     detectedBar.classList.add("hidden");
     saveInline.classList.add("hidden");
+    syncIdentityMeta();
     return;
   }
 
@@ -230,6 +321,7 @@ function updateDetectedState(): void {
   if (parsed.displayNameFromUrl && !nameInput.value.trim()) {
     nameInput.value = parsed.displayNameFromUrl;
   }
+  syncIdentityMeta();
 
   detectedId.textContent = formatMeetingId(parsed.meetingId);
   const parts: string[] = [];
@@ -256,7 +348,7 @@ async function joinMeeting(
   });
 
   try {
-    closeCameraDrawer();
+    cleanupCameraStudio();
     await invoke("open_meeting_window", {
       options: {
         url,
@@ -280,6 +372,7 @@ async function handleIncomingZoomLink(rawLink: string): Promise<void> {
     return;
   }
 
+  switchTab("rooms");
   meetingInput.value = rawLink;
   passcodeInput.value = parsed.passcode;
   if (parsed.displayNameFromUrl && !nameInput.value.trim()) {
@@ -291,32 +384,43 @@ async function handleIncomingZoomLink(rawLink: string): Promise<void> {
 }
 
 function renderProtocolStatus(status: ProtocolHandlerStatus): void {
+  lastProtocolStatus = status;
   protocolDot.classList.remove("status-live", "status-warn", "status-accent");
+  protocolPillDot.classList.remove("status-live", "status-warn", "status-accent");
+  protocolPill.classList.remove("is-on");
   protocolRepairBtn.classList.add("hidden");
-  exePathMeta.textContent = status.currentExe;
   exePathMeta.title = status.currentExe;
 
   if (!status.supported) {
     protocolSwitch.disabled = true;
+    protocolPill.disabled = true;
     protocolSwitch.setAttribute("aria-checked", "false");
     protocolDesc.textContent = "Disponible solo en Windows.";
+    protocolPillText.textContent = "Links: N/D";
     return;
   }
 
   protocolSwitch.disabled = false;
+  protocolPill.disabled = false;
 
   if (status.state === "active") {
     protocolDot.classList.add("status-live");
+    protocolPillDot.classList.add("status-live");
+    protocolPill.classList.add("is-on");
+    protocolPillText.textContent = "Links: ON";
     protocolSwitch.setAttribute("aria-checked", "true");
-    protocolDesc.textContent = "Activo · Los enlaces de Zoom abren directo aquí";
+    protocolDesc.textContent = "Activo · zoommtg:// y zoomus:// abren directo en Roomst.";
   } else if (status.state === "stale_path") {
     protocolDot.classList.add("status-warn");
+    protocolPillDot.classList.add("status-warn");
+    protocolPillText.textContent = "Links: Ruta";
     protocolSwitch.setAttribute("aria-checked", "true");
-    protocolDesc.textContent = "Apunta a otra copia de Roomst · Actualiza la ruta";
+    protocolDesc.textContent = "Apunta a otra copia de Roomst · Pulsa «Actualizar ruta».";
     protocolRepairBtn.classList.remove("hidden");
   } else {
+    protocolPillText.textContent = "Links: OFF";
     protocolSwitch.setAttribute("aria-checked", "false");
-    protocolDesc.textContent = "Desactivado · Los enlaces abren el cliente oficial";
+    protocolDesc.textContent = "Desactivado · Los enlaces abren el cliente oficial.";
   }
 }
 
@@ -326,12 +430,15 @@ async function refreshProtocolStatus(): Promise<void> {
     renderProtocolStatus(status);
   } catch {
     protocolSwitch.disabled = true;
+    protocolPill.disabled = true;
+    protocolPillText.textContent = "Links: OFF";
     protocolDesc.textContent = "Disponible al ejecutar la app de escritorio.";
   }
 }
 
 async function toggleProtocolHandler(enable: boolean): Promise<void> {
   protocolSwitch.disabled = true;
+  protocolPill.disabled = true;
   try {
     const status = await invoke<ProtocolHandlerStatus>("set_zoom_protocol_handler", {
       enabled: enable,
@@ -404,6 +511,13 @@ function unloadLoopPreviewMedia(): void {
   revokeLoopPreviewUrl();
 }
 
+function base64ToUint8(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 function dataUrlToBlobUrl(dataUrl: string, fallbackMime: string): string {
   const commaIdx = dataUrl.indexOf(",");
   const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
@@ -414,9 +528,10 @@ function dataUrlToBlobUrl(dataUrl: string, fallbackMime: string): string {
 
 function renderLoopInfo(info: CameraLoopInfo): void {
   loopBadgeDot.classList.toggle("hidden", !info.hasLoop);
-  loopBadgeDot.classList.toggle("status-live", info.hasLoop);
   if (!info.hasLoop) {
+    bentoLoopStatus.textContent = "Sin loop guardado";
     savedLoopCard.classList.add("hidden");
+    savedLoopEmpty.classList.remove("hidden");
     unloadLoopPreviewMedia();
     exportLoopBtn.classList.add("hidden");
     lastLoopMime = null;
@@ -427,20 +542,21 @@ function renderLoopInfo(info: CameraLoopInfo): void {
   const kb = Math.max(1, Math.round(info.sizeBytes / 1024));
   const typeLabel =
     info.mimeType === "video/webm"
-      ? "Video HD (WebM)"
+      ? "Video HD (WebM 24fps)"
       : info.mimeType === "image/webp"
         ? "WebP animado"
         : "GIF89a";
+
+  bentoLoopStatus.textContent = `Loop guardado · ${kb} KB`;
   savedLoopMeta.textContent = `${typeLabel} · ${kb} KB`;
   exportLoopBtn.classList.toggle(
     "hidden",
     info.mimeType !== "video/webm" && info.mimeType !== "image/gif",
   );
   savedLoopCard.classList.remove("hidden");
+  savedLoopEmpty.classList.add("hidden");
 
-  // Only decode/play media when the camera drawer is open and dataUrl was requested
-  const drawerVisible = !cameraDrawer.classList.contains("hidden");
-  if (!drawerVisible || !info.dataUrl) {
+  if (activeTab !== "camera" || !info.dataUrl) {
     unloadLoopPreviewMedia();
     return;
   }
@@ -486,9 +602,7 @@ function setDeviceChangeSubscription(active: boolean): void {
   }
 }
 
-function closeCameraDrawer(): void {
-  cameraToggleBtn.setAttribute("aria-expanded", "false");
-  cameraDrawer.classList.add("hidden");
+function cleanupCameraStudio(): void {
   setDeviceChangeSubscription(false);
   stopRecorderCamera();
   unloadLoopPreviewMedia();
@@ -548,7 +662,9 @@ function stopBlurEffect(): void {
   recBlurCanvas.width = 0;
   recBlurCanvas.height = 0;
   recBlurCanvas.classList.add("hidden");
-  recPreview.classList.remove("hidden");
+  if (recorderStream) {
+    recPreview.classList.remove("hidden");
+  }
   recBlurStatus.classList.add("hidden");
 }
 
@@ -582,15 +698,16 @@ async function applyRecorderBlurState(): Promise<void> {
     blurProcessor.start(recPreview, recBlurCanvas);
     recPreview.classList.add("hidden");
     recBlurCanvas.classList.remove("hidden");
-    recBlurStatus.classList.add("hidden");
+    recBlurStatus.textContent = "Fondo Blur IA · Activo";
+    recBlurStatus.classList.remove("hidden");
   } catch (err) {
     recBlurToggle.checked = false;
     recBlurStrength.classList.add("hidden");
     stopBlurEffect();
-    showError(`No se pudo activar el fondo blur: ${String(err)}`);
+    showToast(`No se pudo activar el fondo blur: ${String(err)}`);
   } finally {
     recBlurToggle.disabled = false;
-    startRecBtn.disabled = false;
+    startRecBtn.disabled = !recorderStream;
   }
 }
 
@@ -604,8 +721,10 @@ function stopRecorderCamera(): void {
   }
   recPreview.pause();
   recPreview.srcObject = null;
-  recorderBox.classList.add("hidden");
+  recPreview.classList.add("hidden");
+  recorderPlaceholder.classList.remove("hidden");
   camPreviewToggleBtn.textContent = "Abrir vista previa";
+  startRecBtn.disabled = true;
   void invoke("set_launcher_memory_mode", { highPerf: false }).catch(() => {});
 }
 
@@ -625,8 +744,10 @@ async function openRecorderCamera(): Promise<void> {
     recorderStream = stream;
     recPreview.srcObject = stream;
     await recPreview.play();
-    recorderBox.classList.remove("hidden");
+    recorderPlaceholder.classList.add("hidden");
+    recPreview.classList.remove("hidden");
     camPreviewToggleBtn.textContent = "Cerrar cámara";
+    startRecBtn.disabled = false;
 
     const activeTrack = stream.getVideoTracks()[0];
     const activeDeviceId = activeTrack?.getSettings?.().deviceId;
@@ -639,31 +760,24 @@ async function openRecorderCamera(): Promise<void> {
       await applyRecorderBlurState();
     }
   } catch (err) {
-    showError(`No se pudo abrir la cámara seleccionada: ${String(err)}`);
+    showToast(`No se pudo abrir la cámara: ${String(err)}`);
   }
-}
-
-function base64ToUint8(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
 }
 
 function renderRooms(): void {
   const rooms = loadRooms();
-  roomsCount.textContent = String(rooms.length);
+  roomsCount.textContent = rooms.length === 1 ? "1 sala" : `${rooms.length} salas`;
   roomsList.replaceChildren();
 
   if (rooms.length === 0) {
     const empty = document.createElement("div");
     empty.className = "room-empty";
-    empty.textContent = "Guarda tus salas frecuentes para entrar en un clic.";
+    empty.textContent = "Pega un link arriba y pulsa «+ Guardar sala» para entrar en un clic.";
     roomsList.appendChild(empty);
     return;
   }
 
-  for (const room of rooms) {
+  rooms.forEach((room, idx) => {
     const row = document.createElement("div");
     row.className = "room-item";
     row.tabIndex = 0;
@@ -673,16 +787,10 @@ function renderRooms(): void {
     const left = document.createElement("div");
     left.className = "room-left";
 
-    const avatar = document.createElement("div");
-    avatar.className = "room-avatar";
-    avatar.setAttribute("aria-hidden", "true");
-    const initials = room.label
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0] ?? "")
-      .join("") || "Z";
-    avatar.textContent = initials;
+    const bar = document.createElement("span");
+    bar.className = "room-bar";
+    bar.style.backgroundColor = ROOM_COLORS[idx % ROOM_COLORS.length];
+    bar.setAttribute("aria-hidden", "true");
 
     const meta = document.createElement("div");
     meta.className = "room-meta";
@@ -693,17 +801,17 @@ function renderRooms(): void {
 
     const sub = document.createElement("div");
     sub.className = "room-sub";
-    sub.textContent = `${formatMeetingId(room.meetingId)}${room.passcode ? " · con código" : ""}`;
+    sub.textContent = `${formatMeetingId(room.meetingId)}${room.passcode ? " · código" : ""}`;
 
     meta.append(title, sub);
-    left.append(avatar, meta);
+    left.append(bar, meta);
 
     const actions = document.createElement("div");
     actions.className = "room-actions";
 
     const enterBtn = document.createElement("button");
     enterBtn.type = "button";
-    enterBtn.className = "btn-subtle";
+    enterBtn.className = "room-enter-btn";
     enterBtn.textContent = "Entrar";
     enterBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -716,7 +824,7 @@ function renderRooms(): void {
     delBtn.title = "Eliminar sala";
     delBtn.setAttribute("aria-label", `Eliminar ${room.label}`);
     delBtn.innerHTML =
-      '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+      '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       saveRooms(loadRooms().filter((r) => r.id !== room.id));
@@ -737,10 +845,49 @@ function renderRooms(): void {
     actions.append(enterBtn, delBtn);
     row.append(left, actions);
     roomsList.appendChild(row);
-  }
+  });
 }
 
-/* Events */
+/* ==================== EVENTS ==================== */
+tabBtnRooms.addEventListener("click", () => switchTab("rooms"));
+tabBtnCamera.addEventListener("click", () => switchTab("camera"));
+tabBtnSettings.addEventListener("click", () => switchTab("settings"));
+openCameraStudioBtn.addEventListener("click", () => switchTab("camera"));
+
+themeToggleBtn.addEventListener("click", () => {
+  const effective = resolveEffectiveTheme(prefs.theme);
+  applyTheme(effective === "dark" ? "light" : "dark");
+  savePrefs();
+});
+
+themeOptLight.addEventListener("click", () => {
+  applyTheme("light");
+  savePrefs();
+});
+themeOptDark.addEventListener("click", () => {
+  applyTheme("dark");
+  savePrefs();
+});
+themeOptAuto.addEventListener("click", () => {
+  applyTheme("auto");
+  savePrefs();
+});
+
+systemDarkMedia.addEventListener("change", () => {
+  if (prefs.theme === "auto") {
+    applyTheme("auto");
+  }
+});
+
+protocolPill.addEventListener("click", () => {
+  if (lastProtocolStatus?.state === "stale_path") {
+    void toggleProtocolHandler(true);
+    return;
+  }
+  const currentlyOn = lastProtocolStatus?.state === "active";
+  void toggleProtocolHandler(!currentlyOn);
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const parsed = parseZoomInput(meetingInput.value);
@@ -755,6 +902,7 @@ form.addEventListener("submit", (event) => {
 
 meetingInput.addEventListener("input", updateDetectedState);
 nameInput.addEventListener("input", savePrefs);
+passcodeInput.addEventListener("input", syncIdentityMeta);
 
 pasteBtn.addEventListener("click", async () => {
   try {
@@ -827,39 +975,6 @@ chipMinimal.addEventListener("click", () => {
   savePrefs();
 });
 
-protocolSwitch.addEventListener("click", () => {
-  const currentlyOn = protocolSwitch.getAttribute("aria-checked") === "true";
-  void toggleProtocolHandler(!currentlyOn);
-});
-
-protocolRepairBtn.addEventListener("click", () => {
-  void toggleProtocolHandler(true);
-});
-
-settingsToggleBtn.addEventListener("click", () => {
-  const expanded = settingsToggleBtn.getAttribute("aria-expanded") === "true";
-  settingsToggleBtn.setAttribute("aria-expanded", String(!expanded));
-  settingsDrawer.classList.toggle("hidden", expanded);
-  if (!expanded) {
-    closeCameraDrawer();
-  }
-});
-
-cameraToggleBtn.addEventListener("click", () => {
-  const expanded = cameraToggleBtn.getAttribute("aria-expanded") === "true";
-  if (!expanded) {
-    cameraToggleBtn.setAttribute("aria-expanded", "true");
-    cameraDrawer.classList.remove("hidden");
-    settingsToggleBtn.setAttribute("aria-expanded", "false");
-    settingsDrawer.classList.add("hidden");
-    setDeviceChangeSubscription(true);
-    void refreshCameraDevices();
-    void refreshLoopInfo(true);
-  } else {
-    closeCameraDrawer();
-  }
-});
-
 camPreviewToggleBtn.addEventListener("click", () => {
   if (recorderStream) {
     stopRecorderCamera();
@@ -895,11 +1010,12 @@ importGifInput.addEventListener("change", async () => {
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
     const lower = file.name.toLowerCase();
-    const mime = lower.endsWith(".webm") || file.type.startsWith("video/webm")
-      ? "video/webm"
-      : file.type === "image/webp" || lower.endsWith(".webp")
-        ? "image/webp"
-        : "image/gif";
+    const mime =
+      lower.endsWith(".webm") || file.type.startsWith("video/webm")
+        ? "video/webm"
+        : file.type === "image/webp" || lower.endsWith(".webp")
+          ? "image/webp"
+          : "image/gif";
     const info = await invoke<CameraLoopInfo>("save_camera_loop", {
       mimeType: mime,
       dataBase64: uint8ToBase64(buf),
@@ -908,7 +1024,7 @@ importGifInput.addEventListener("change", async () => {
     renderLoopInfo(info);
     showToast("Loop guardado. Disponible con Alt+G dentro de tus reuniones.");
   } catch (err) {
-    showError(`No se pudo importar el archivo: ${String(err)}`);
+    showToast(`No se pudo importar el archivo: ${String(err)}`);
   }
 });
 
@@ -945,11 +1061,11 @@ startRecBtn.addEventListener("click", async () => {
     const kb = Math.max(1, Math.round(result.bytes.byteLength / 1024));
     showToast(`Loop HD grabado (${kb} KB). Úsalo en sala con Alt+G.`);
   } catch (err) {
-    showError(`Error grabando el loop HD: ${String(err)}`);
+    showToast(`Error grabando el loop HD: ${String(err)}`);
   } finally {
-    startRecBtn.disabled = false;
     camPreviewToggleBtn.disabled = false;
     recCameraSelect.disabled = false;
+    startRecBtn.disabled = !recorderStream;
     recProgressWrap.classList.add("hidden");
   }
 });
@@ -963,7 +1079,7 @@ exportLoopBtn.addEventListener("click", async () => {
     });
     showToast(`Archivo guardado en ${savedPath}`);
   } catch (err) {
-    showError(`No se pudo exportar el archivo: ${String(err)}`);
+    showToast(`No se pudo exportar el archivo: ${String(err)}`);
   }
 });
 
@@ -973,8 +1089,17 @@ clearLoopBtn.addEventListener("click", async () => {
     renderLoopInfo(info);
     showToast("Loop eliminado.");
   } catch (err) {
-    showError(`No se pudo quitar el loop: ${String(err)}`);
+    showToast(`No se pudo quitar el loop: ${String(err)}`);
   }
+});
+
+protocolSwitch.addEventListener("click", () => {
+  const currentlyOn = protocolSwitch.getAttribute("aria-checked") === "true";
+  void toggleProtocolHandler(!currentlyOn);
+});
+
+protocolRepairBtn.addEventListener("click", () => {
+  void toggleProtocolHandler(true);
 });
 
 switchOcclusion.addEventListener("click", () => {
@@ -1010,12 +1135,14 @@ resetPermsBtn.addEventListener("click", async () => {
     const result = await invoke<string>("reset_webview_permissions");
     showToast(result);
   } catch (err) {
-    showError(`No se pudieron resetear los permisos: ${String(err)}`);
+    showToast(`No se pudieron resetear los permisos: ${String(err)}`);
   }
 });
 
 async function init(): Promise<void> {
+  applyTheme(prefs.theme);
   nameInput.value = prefs.displayName;
+  syncIdentityMeta();
   syncChips();
   renderRooms();
 
