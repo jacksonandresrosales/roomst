@@ -9,7 +9,7 @@ Entra a reuniones reales de Zoom con lo justo y necesario: un solo ejecutable po
 <br />
 
 <a href="https://github.com/jacksonandresrosales/roomst/releases/latest/download/Roomst.exe">
-  <img src="https://img.shields.io/badge/⬇_DESCARGAR_ROOMST.EXE-3.2_MB_·_Portable-10b981?style=for-the-badge&logo=windows11&logoColor=white" alt="Descargar Roomst.exe" />
+  <img src="https://img.shields.io/badge/⬇_DESCARGAR_ROOMST.EXE-3.3_MB_·_Portable-10b981?style=for-the-badge&logo=windows11&logoColor=white" alt="Descargar Roomst.exe" />
 </a>
 &nbsp;
 <a href="https://github.com/jacksonandresrosales/roomst/releases/latest">
@@ -28,7 +28,7 @@ Entra a reuniones reales de Zoom con lo justo y necesario: un solo ejecutable po
     <img src="https://img.shields.io/github/downloads/jacksonandresrosales/roomst/total?style=flat-square&label=Descargas&color=10b981" alt="Descargas totales" />
   </a>
   <img src="https://img.shields.io/badge/Sistema-Windows%2010%20%2F%2011-0078d4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
-  <img src="https://img.shields.io/badge/Peso-3.23%20MB%20Portable-8b5cf6?style=flat-square" alt="3.23 MB Portable" />
+  <img src="https://img.shields.io/badge/Peso-3.28%20MB%20Portable-8b5cf6?style=flat-square" alt="3.28 MB Portable" />
   <img src="https://img.shields.io/badge/Al%20cerrar-0%20MB%20en%20segundo%20plano-22c55e?style=flat-square" alt="0 MB al cerrar" />
 </p>
 
@@ -57,7 +57,7 @@ Entra a reuniones reales de Zoom con lo justo y necesario: un solo ejecutable po
 
 | Característica | Zoom oficial | Roomst |
 |---|---|---|
-| **Tamaño del binario** | ~250–350 MB instalado | **3,23 MB** (un solo `.exe` portable) |
+| **Tamaño del binario** | ~250–350 MB instalado | **3,28 MB** (un solo `.exe` portable) |
 | **Consumo en reposo (inicio)** | ~300–600 MB RAM | **~5 MB** (`Roomst.exe`) + **~90 MB** motor Edge WebView2 |
 | **Al cerrar la app** | Mantiene procesos y actualizadores en segundo plano | **0 procesos · 0 MB RAM** |
 | **Instalación / permisos admin** | Requiere instalador | **No requiere instalación** |
@@ -136,9 +136,8 @@ npm install
 node --test tests/zoomParser.test.mjs tests/gifEncoder.test.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-# 3. Compilar frontend y binario release portable (~3.2 MB)
-npm run build
-cargo build --manifest-path src-tauri/Cargo.toml --release
+# 3. Compilar frontend y binario release portable (~3.3 MB, con interfaz incrustada)
+npx tauri build --no-bundle
 ```
 
 El ejecutable final queda en `src-tauri\target\release\roomst.exe`.
