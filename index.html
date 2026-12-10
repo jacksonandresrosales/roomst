@@ -27,6 +27,18 @@
           </div>
 
           <button
+            id="camera-toggle-btn"
+            type="button"
+            class="icon-text-btn"
+            aria-expanded="false"
+            aria-controls="camera-drawer"
+            title="Congelar cámara y grabador de GIF"
+          >
+            <span id="loop-badge-dot" class="status-dot hidden" aria-hidden="true"></span>
+            <span>Cámara / GIF</span>
+          </button>
+
+          <button
             id="settings-toggle-btn"
             type="button"
             class="icon-btn"
@@ -176,6 +188,70 @@
         </div>
       </section>
 
+      <section id="camera-drawer" class="surface camera-drawer hidden" aria-label="Cámara virtual y grabador GIF">
+        <div class="drawer-head">
+          <div>
+            <div class="settings-label">Cámara virtual: Congelar y GIF en bucle</div>
+            <div class="settings-hint">
+              En reunión usa <kbd>Alt</kbd>+<kbd>F</kbd> para congelar y <kbd>Alt</kbd>+<kbd>G</kbd> para activar tu GIF.
+            </div>
+          </div>
+          <div class="drawer-head-actions">
+            <input id="import-gif-input" type="file" accept="image/gif,image/webp" class="hidden" />
+            <button id="import-gif-btn" type="button" class="btn-subtle">Importar .gif</button>
+          </div>
+        </div>
+
+        <div id="saved-loop-card" class="saved-loop-card hidden">
+          <img id="saved-loop-img" class="saved-loop-thumb" alt="Vista previa del GIF guardado" />
+          <div class="saved-loop-info">
+            <div class="saved-loop-title">Loop guardado en Roomst</div>
+            <div id="saved-loop-meta" class="saved-loop-meta"></div>
+            <div class="saved-loop-actions">
+              <button id="export-loop-btn" type="button" class="btn-subtle">Guardar en Descargas</button>
+              <button id="clear-loop-btn" type="button" class="btn-ghost">Quitar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="recorder-box">
+          <div class="recorder-stage">
+            <video id="rec-preview" class="rec-video hidden" muted playsinline autoplay></video>
+            <div id="rec-placeholder" class="rec-placeholder">
+              <span>Graba un clip corto con tu cámara para usarlo como loop infinito.</span>
+              <button id="open-cam-btn" type="button" class="btn-primary btn-compact">Abrir cámara</button>
+            </div>
+          </div>
+
+          <div id="rec-controls" class="rec-controls hidden">
+            <div class="rec-row">
+              <label class="rec-select-label">
+                <span>Duración</span>
+                <select id="rec-duration" class="rec-select">
+                  <option value="2">2 seg</option>
+                  <option value="3" selected>3 seg</option>
+                  <option value="4">4 seg</option>
+                </select>
+              </label>
+
+              <label class="rec-check">
+                <input id="rec-boomerang" type="checkbox" checked />
+                <span>Boomerang (loop suave)</span>
+              </label>
+            </div>
+
+            <div id="rec-progress-wrap" class="rec-progress-wrap hidden">
+              <div id="rec-progress-bar" class="rec-progress-bar"></div>
+            </div>
+
+            <div class="rec-actions">
+              <button id="start-rec-btn" type="button" class="btn-primary btn-compact">Grabar GIF</button>
+              <button id="close-cam-btn" type="button" class="btn-subtle">Cerrar cámara</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="settings-drawer" class="surface settings-drawer hidden" aria-label="Ajustes avanzados">
         <div class="settings-row">
           <div>
@@ -247,7 +323,7 @@
         <div class="settings-divider"></div>
 
         <div class="settings-meta">
-          <span>En reunión: <kbd>Alt</kbd> + <kbd>M</kbd> alterna Vista limpia</span>
+          <span>En sala: <kbd>Alt</kbd>+<kbd>M</kbd> limpia · <kbd>Alt</kbd>+<kbd>F</kbd> congela · <kbd>Alt</kbd>+<kbd>G</kbd> GIF</span>
           <span id="exe-path-meta" class="mono muted-truncate"></span>
         </div>
       </section>

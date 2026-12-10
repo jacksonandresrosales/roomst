@@ -133,6 +133,196 @@ body {
   color: var(--text);
 }
 
+.icon-text-btn {
+  height: 32px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.icon-text-btn:hover,
+.icon-text-btn[aria-expanded="true"] {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+/* Camera & GIF Recorder Drawer */
+.camera-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.drawer-head-actions {
+  flex-shrink: 0;
+}
+
+.saved-loop-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.saved-loop-thumb {
+  width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #05070a;
+  flex-shrink: 0;
+}
+
+.saved-loop-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.saved-loop-title {
+  font-size: 0.81rem;
+  font-weight: 600;
+}
+
+.saved-loop-meta {
+  margin-top: 2px;
+  font-size: 0.73rem;
+  color: var(--text-2);
+}
+
+.saved-loop-actions {
+  margin-top: 7px;
+  display: flex;
+  gap: 6px;
+}
+
+.recorder-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recorder-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 210px;
+  border-radius: var(--radius-sm);
+  background: #07090d;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rec-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.rec-placeholder {
+  padding: 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+
+.btn-compact {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 0.8rem;
+}
+
+.rec-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.rec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.77rem;
+  color: var(--text-2);
+}
+
+.rec-select {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.77rem;
+}
+
+.rec-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.77rem;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.rec-check input {
+  accent-color: var(--accent);
+}
+
+.rec-progress-wrap {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.rec-progress-bar {
+  width: 0%;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.08s linear;
+}
+
+.rec-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* Surfaces */
 .surface {
   background: var(--surface);

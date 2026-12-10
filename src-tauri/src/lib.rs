@@ -10,8 +10,26 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const PROTOCOL_SCHEMES: [&str; 2] = ["zoommtg", "zoomus"];
 const APP_IDENTIFIER: &str = "com.roomst.zoomlight";
+const MAX_LOOP_BASE64_LEN: usize = 20 * 1024 * 1024;
 
 struct PendingLaunchUrl(Mutex<Option<String>>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCameraLoop {
+    mime_type: String,
+    data_base64: String,
+    size_bytes: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraLoopInfo {
+    pub has_loop: bool,
+    pub mime_type: Option<String>,
+    pub size_bytes: usize,
+    pub data_url: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -391,15 +409,154 @@ fn restart_app(app: AppHandle) {
     app.restart();
 }
 
+fn camera_loop_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| format!("No se pudo localizar app_local_data_dir: {e}"))?;
+    Ok(dir.join("camera_loop.json"))
+}
+
+fn load_stored_camera_loop(app: &AppHandle) -> Option<StoredCameraLoop> {
+    let path = camera_loop_path(app).ok()?;
+    let raw = fs::read_to_string(path).ok()?;
+    serde_json::from_str::<StoredCameraLoop>(&raw).ok()
+}
+
+fn is_allowed_loop_mime(mime: &str) -> bool {
+    matches!(mime.trim(), "image/gif" | "image/webp")
+}
+
+#[tauri::command]
+fn get_camera_loop_info(app: AppHandle) -> CameraLoopInfo {
+    match load_stored_camera_loop(&app) {
+        Some(stored) if is_allowed_loop_mime(&stored.mime_type) && !stored.data_base64.is_empty() => {
+            let data_url = format!("data:{};base64,{}", stored.mime_type, stored.data_base64);
+            CameraLoopInfo {
+                has_loop: true,
+                mime_type: Some(stored.mime_type),
+                size_bytes: stored.size_bytes,
+                data_url: Some(data_url),
+            }
+        }
+        _ => CameraLoopInfo {
+            has_loop: false,
+            mime_type: None,
+            size_bytes: 0,
+            data_url: None,
+        },
+    }
+}
+
+#[tauri::command]
+fn save_camera_loop(
+    app: AppHandle,
+    mime_type: String,
+    data_base64: String,
+    size_bytes: usize,
+) -> Result<CameraLoopInfo, String> {
+    let mime = mime_type.trim().to_string();
+    if !is_allowed_loop_mime(&mime) {
+        return Err("Solo se admiten archivos GIF (.gif) o WebP animado (.webp).".into());
+    }
+    let clean_b64 = data_base64.trim().to_string();
+    if clean_b64.is_empty() || clean_b64.len() > MAX_LOOP_BASE64_LEN {
+        return Err("El archivo de loop está vacío o supera el límite de 15 MB.".into());
+    }
+    if !clean_b64
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+    {
+        return Err("Datos Base64 inválidos para el loop.".into());
+    }
+
+    let path = camera_loop_path(&app)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("No se pudo crear carpeta para el loop: {e}"))?;
+    }
+
+    let payload = StoredCameraLoop {
+        mime_type: mime.clone(),
+        data_base64: clean_b64.clone(),
+        size_bytes,
+    };
+    let serialized = serde_json::to_string(&payload)
+        .map_err(|e| format!("Error serializando loop de cámara: {e}"))?;
+    fs::write(&path, serialized).map_err(|e| format!("Error guardando loop: {e}"))?;
+
+    Ok(CameraLoopInfo {
+        has_loop: true,
+        mime_type: Some(mime.clone()),
+        size_bytes,
+        data_url: Some(format!("data:{mime};base64,{clean_b64}")),
+    })
+}
+
+#[tauri::command]
+fn clear_camera_loop(app: AppHandle) -> Result<CameraLoopInfo, String> {
+    let path = camera_loop_path(&app)?;
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| format!("No se pudo eliminar el loop: {e}"))?;
+    }
+    Ok(CameraLoopInfo {
+        has_loop: false,
+        mime_type: None,
+        size_bytes: 0,
+        data_url: None,
+    })
+}
+
+#[tauri::command]
+fn export_gif_to_downloads(app: AppHandle, bytes: Vec<u8>, filename: String) -> Result<String, String> {
+    if bytes.len() < 6 || &bytes[..4] != b"GIF8" {
+        return Err("El archivo no tiene cabecera GIF válida.".into());
+    }
+    let safe_name: String = filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+        .collect();
+    let final_name = if safe_name.ends_with(".gif") && safe_name.len() > 4 {
+        safe_name
+    } else {
+        "roomst-loop.gif".into()
+    };
+
+    let target_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .map_err(|e| format!("No se encontró carpeta Descargas/Escritorio: {e}"))?;
+    fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("No se pudo acceder a la carpeta destino: {e}"))?;
+
+    let target_path = target_dir.join(final_name);
+    fs::write(&target_path, bytes)
+        .map_err(|e| format!("Error guardando el GIF: {e}"))?;
+    Ok(target_path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 fn take_pending_launch_url(state: State<'_, PendingLaunchUrl>) -> Option<String> {
     state.0.lock().ok().and_then(|mut guard| guard.take())
 }
 
-fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
+fn build_meeting_init_script(
+    options: &MeetingWindowOptions,
+    default_loop: Option<&StoredCameraLoop>,
+) -> String {
     let minimal = if options.minimal_mode { "true" } else { "false" };
     let mute_audio = if options.mute_audio { "true" } else { "false" };
     let mute_video = if options.mute_video { "true" } else { "false" };
+    let loop_json = default_loop
+        .and_then(|l| {
+            serde_json::to_string(&serde_json::json!({
+                "mimeType": l.mime_type,
+                "base64": l.data_base64,
+            }))
+            .ok()
+        })
+        .unwrap_or_else(|| "null".to_string());
 
     format!(
         r#"(() => {{
@@ -410,6 +567,7 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
     muteAudio: {mute_audio},
     muteVideo: {mute_video}
   }};
+  const DEFAULT_LOOP = {loop_json};
 
   const BLOCKED_SCHEMES = ['zoommtg:', 'zoomus:', 'intent:'];
   const isBlockedProtocol = (href) => {{
@@ -433,6 +591,332 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
     return origOpen ? origOpen.call(window, url, target, features) : null;
   }};
 
+  // --- Virtual Camera (Live / Freeze / Infinite GIF Loop) ---
+  const cam = {{
+    mode: 'live', // 'live' | 'freeze' | 'gif'
+    active: false,
+    width: 640,
+    height: 360,
+    realTrack: null,
+    realVideo: null,
+    canvas: null,
+    ctx: null,
+    frozenCanvas: null,
+    frozenCtx: null,
+    timerId: null,
+    gifFrames: [],
+    gifStreamDecoder: null,
+    gifStreamCount: 0,
+    gifIndex: 0,
+    gifSourceKey: null
+  }};
+
+  function base64ToUint8(b64) {{
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }}
+
+  function clearGifCache() {{
+    for (const f of cam.gifFrames) {{
+      try {{ f.bitmap.close(); }} catch {{}}
+    }}
+    cam.gifFrames = [];
+    if (cam.gifStreamDecoder) {{
+      try {{ cam.gifStreamDecoder.close(); }} catch {{}}
+      cam.gifStreamDecoder = null;
+    }}
+    cam.gifStreamCount = 0;
+    cam.gifIndex = 0;
+  }}
+
+  async function loadAnimatedData(bytes, mimeType, sourceKey) {{
+    if (typeof ImageDecoder === 'undefined') {{
+      throw new Error('ImageDecoder no disponible en este WebView2.');
+    }}
+    clearGifCache();
+    const decoder = new ImageDecoder({{ data: bytes, type: mimeType }});
+    await decoder.tracks.ready;
+    const track = decoder.tracks.selectedTrack;
+    const count = Math.max(1, track ? track.frameCount : 1);
+
+    if (count <= 90) {{
+      const frames = [];
+      for (let i = 0; i < count; i++) {{
+        const res = await decoder.decode({{ frameIndex: i }});
+        const vf = res.image;
+        const delayMs = Math.max(25, Math.round((vf.duration || 80000) / 1000));
+        const bitmap = await createImageBitmap(vf);
+        vf.close();
+        frames.push({{ bitmap, delayMs }});
+      }}
+      decoder.close();
+      cam.gifFrames = frames;
+    }} else {{
+      cam.gifStreamDecoder = decoder;
+      cam.gifStreamCount = count;
+    }}
+    cam.gifIndex = 0;
+    cam.gifSourceKey = sourceKey;
+  }}
+
+  function drawCover(ctx, source, sw, sh, dw, dh) {{
+    if (!sw || !sh) return;
+    const scale = Math.max(dw / sw, dh / sh);
+    const rw = sw * scale;
+    const rh = sh * scale;
+    const dx = (dw - rw) * 0.5;
+    const dy = (dh - rh) * 0.5;
+    ctx.drawImage(source, dx, dy, rw, rh);
+  }}
+
+  function stopDrawLoop() {{
+    if (cam.timerId !== null) {{
+      clearTimeout(cam.timerId);
+      cam.timerId = null;
+    }}
+  }}
+
+  function captureFreezeSnapshot() {{
+    if (!cam.canvas) return;
+    if (!cam.frozenCanvas) {{
+      cam.frozenCanvas = document.createElement('canvas');
+      cam.frozenCtx = cam.frozenCanvas.getContext('2d', {{ alpha: false }});
+    }}
+    cam.frozenCanvas.width = cam.width;
+    cam.frozenCanvas.height = cam.height;
+    if (cam.mode === 'live' && cam.realVideo && cam.realVideo.readyState >= 2) {{
+      drawCover(cam.frozenCtx, cam.realVideo, cam.realVideo.videoWidth || cam.width, cam.realVideo.videoHeight || cam.height, cam.width, cam.height);
+    }} else {{
+      cam.frozenCtx.drawImage(cam.canvas, 0, 0, cam.width, cam.height);
+    }}
+  }}
+
+  async function renderTick() {{
+    cam.timerId = null;
+    if (!cam.active || !cam.ctx) return;
+    let nextMs = 66;
+
+    if (cam.mode === 'live') {{
+      if (cam.realVideo && cam.realVideo.readyState >= 2) {{
+        drawCover(
+          cam.ctx,
+          cam.realVideo,
+          cam.realVideo.videoWidth || cam.width,
+          cam.realVideo.videoHeight || cam.height,
+          cam.width,
+          cam.height
+        );
+      }}
+      nextMs = 66;
+    }} else if (cam.mode === 'freeze') {{
+      if (cam.frozenCanvas) {{
+        cam.ctx.drawImage(cam.frozenCanvas, 0, 0, cam.width, cam.height);
+      }}
+      nextMs = 500;
+    }} else if (cam.mode === 'gif') {{
+      if (cam.gifFrames.length > 0) {{
+        const frame = cam.gifFrames[cam.gifIndex % cam.gifFrames.length];
+        drawCover(cam.ctx, frame.bitmap, frame.bitmap.width, frame.bitmap.height, cam.width, cam.height);
+        cam.gifIndex = (cam.gifIndex + 1) % cam.gifFrames.length;
+        nextMs = frame.delayMs;
+      }} else if (cam.gifStreamDecoder && cam.gifStreamCount > 0) {{
+        try {{
+          const res = await cam.gifStreamDecoder.decode({{ frameIndex: cam.gifIndex % cam.gifStreamCount }});
+          const vf = res.image;
+          drawCover(cam.ctx, vf, vf.displayWidth || vf.codedWidth, vf.displayHeight || vf.codedHeight, cam.width, cam.height);
+          nextMs = Math.max(25, Math.round((vf.duration || 80000) / 1000));
+          vf.close();
+          cam.gifIndex = (cam.gifIndex + 1) % cam.gifStreamCount;
+        }} catch {{
+          nextMs = 120;
+        }}
+      }}
+    }}
+
+    if (cam.active) {{
+      cam.timerId = setTimeout(renderTick, nextMs);
+    }}
+  }}
+
+  function startDrawLoop() {{
+    stopDrawLoop();
+    if (cam.active) {{
+      void renderTick();
+    }}
+  }}
+
+  function ensureGifFileInput() {{
+    let input = document.getElementById('roomst-gif-picker');
+    if (input) return input;
+    input = document.createElement('input');
+    input.id = 'roomst-gif-picker';
+    input.type = 'file';
+    input.accept = 'image/gif,image/webp';
+    input.style.display = 'none';
+    input.addEventListener('change', async () => {{
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      try {{
+        const buf = await file.arrayBuffer();
+        const mime = file.type || (file.name.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/gif');
+        await loadAnimatedData(new Uint8Array(buf), mime, 'file:' + file.name);
+        cam.mode = 'gif';
+        syncToolbar();
+        startDrawLoop();
+      }} catch (err) {{
+        console.warn('Roomst GIF load failed:', err);
+      }}
+    }});
+    (document.body || document.documentElement).appendChild(input);
+    return input;
+  }}
+
+  async function ensureDefaultGifLoaded() {{
+    if (cam.gifFrames.length > 0 || cam.gifStreamDecoder) return true;
+    if (!DEFAULT_LOOP || !DEFAULT_LOOP.base64) return false;
+    try {{
+      await loadAnimatedData(base64ToUint8(DEFAULT_LOOP.base64), DEFAULT_LOOP.mimeType, 'default');
+      return true;
+    }} catch (err) {{
+      console.warn('Roomst default loop failed:', err);
+      return false;
+    }}
+  }}
+
+  function toggleFreeze() {{
+    if (cam.mode === 'freeze') {{
+      cam.mode = 'live';
+    }} else {{
+      captureFreezeSnapshot();
+      cam.mode = 'freeze';
+    }}
+    syncToolbar();
+    startDrawLoop();
+  }}
+
+  async function toggleGifMode() {{
+    if (cam.mode === 'gif') {{
+      cam.mode = 'live';
+      syncToolbar();
+      startDrawLoop();
+      return;
+    }}
+    const ready = await ensureDefaultGifLoaded();
+    if (!ready) {{
+      ensureGifFileInput().click();
+      return;
+    }}
+    cam.mode = 'gif';
+    syncToolbar();
+    startDrawLoop();
+  }}
+
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {{
+    const origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async function(constraints) {{
+      if (!constraints || !constraints.video) {{
+        return origGetUserMedia(constraints);
+      }}
+
+      const realStream = await origGetUserMedia(constraints);
+      const realTrack = realStream.getVideoTracks()[0];
+      if (!realTrack) return realStream;
+
+      stopDrawLoop();
+      if (cam.realTrack && cam.realTrack !== realTrack) {{
+        try {{ cam.realTrack.stop(); }} catch {{}}
+      }}
+
+      const settings = typeof realTrack.getSettings === 'function' ? realTrack.getSettings() : {{}};
+      const rawW = Number(settings.width) || 640;
+      const rawH = Number(settings.height) || 360;
+      const scale = Math.min(1, 1280 / rawW, 720 / rawH);
+      cam.width = Math.max(160, Math.round(rawW * scale));
+      cam.height = Math.max(90, Math.round(rawH * scale));
+
+      if (!cam.canvas) {{
+        cam.canvas = document.createElement('canvas');
+        cam.ctx = cam.canvas.getContext('2d', {{ alpha: false, desynchronized: true }});
+      }}
+      cam.canvas.width = cam.width;
+      cam.canvas.height = cam.height;
+
+      if (!cam.realVideo) {{
+        cam.realVideo = document.createElement('video');
+        cam.realVideo.muted = true;
+        cam.realVideo.playsInline = true;
+        cam.realVideo.autoplay = true;
+      }}
+      cam.realVideo.srcObject = new MediaStream([realTrack]);
+      await cam.realVideo.play().catch(() => {{}});
+
+      // Draw initial frame synchronously so Zoom never gets a blank track
+      if (cam.mode === 'live' && cam.realVideo.readyState >= 2) {{
+        drawCover(cam.ctx, cam.realVideo, cam.realVideo.videoWidth || cam.width, cam.realVideo.videoHeight || cam.height, cam.width, cam.height);
+      }} else if (cam.mode === 'gif') {{
+        await ensureDefaultGifLoaded();
+      }}
+
+      const synthStream = cam.canvas.captureStream(15);
+      const synthTrack = synthStream.getVideoTracks()[0];
+      if (!synthTrack) return realStream;
+
+      cam.realTrack = realTrack;
+      cam.active = true;
+
+      try {{
+        Object.defineProperty(synthTrack, 'label', {{
+          value: realTrack.label || 'Roomst Virtual Camera',
+          configurable: true
+        }});
+      }} catch {{}}
+
+      synthTrack.getSettings = () => ({{
+        ...settings,
+        width: cam.width,
+        height: cam.height,
+        frameRate: 15
+      }});
+
+      const origStop = synthTrack.stop.bind(synthTrack);
+      synthTrack.stop = () => {{
+        if (cam.realTrack === realTrack) {{
+          cam.active = false;
+          stopDrawLoop();
+          cam.realTrack = null;
+          if (cam.realVideo) cam.realVideo.srcObject = null;
+        }}
+        try {{ realTrack.stop(); }} catch {{}}
+        syncToolbar();
+        return origStop();
+      }};
+
+      realTrack.addEventListener('ended', () => {{
+        if (cam.realTrack === realTrack) {{
+          cam.active = false;
+          stopDrawLoop();
+          cam.realTrack = null;
+          syncToolbar();
+        }}
+      }}, {{ once: true }});
+
+      if (cam.mode === 'freeze' && !cam.frozenCanvas) {{
+        captureFreezeSnapshot();
+      }}
+      syncToolbar();
+      startDrawLoop();
+
+      const out = new MediaStream([synthTrack]);
+      for (const audioTrack of realStream.getAudioTracks()) {{
+        out.addTrack(audioTrack);
+      }}
+      return out;
+    }};
+  }}
+
   const MINIMAL_CSS = `
     [class*="download-banner"],
     [class*="app-banner"],
@@ -444,24 +928,45 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
     iframe[src^="zoomus:"] {{
       display: none !important;
     }}
-    #roomst-chip {{
+    #roomst-bar {{
       position: fixed;
       top: 8px;
       right: 12px;
       z-index: 2147483647;
-      background: rgba(11, 13, 17, 0.82);
-      color: #dbeafe;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(11, 13, 17, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 999px;
-      padding: 4px 10px;
-      font: 500 11px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-      cursor: pointer;
-      opacity: 0.38;
+      padding: 3px 5px;
+      opacity: 0.42;
       transition: opacity 0.15s ease;
       user-select: none;
     }}
-    #roomst-chip:hover {{
-      opacity: 0.96;
+    #roomst-bar[data-cam-mode="freeze"],
+    #roomst-bar[data-cam-mode="gif"] {{
+      opacity: 0.92;
+      border-color: rgba(45, 127, 249, 0.55);
+    }}
+    #roomst-bar:hover {{
+      opacity: 0.98;
+    }}
+    #roomst-bar button {{
+      border: none;
+      background: transparent;
+      color: #dbeafe;
+      border-radius: 999px;
+      padding: 3px 8px;
+      font: 500 11px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      cursor: pointer;
+    }}
+    #roomst-bar button:hover {{
+      background: rgba(255, 255, 255, 0.12);
+    }}
+    #roomst-bar button[data-active="true"] {{
+      background: #2d7ff9;
+      color: #ffffff;
     }}
   `;
 
@@ -479,32 +984,79 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
     }}
   }}
 
-  function ensureChip() {{
-    if (!document.body || document.getElementById('roomst-chip')) return;
-    const chip = document.createElement('button');
-    chip.id = 'roomst-chip';
-    chip.type = 'button';
-    chip.title = 'Alt+M: alternar Modo Minimalista';
-    const syncLabel = () => {{
-      chip.textContent = prefs.minimalMode ? 'Roomst · Minimal' : 'Roomst · Estándar';
-    }};
-    syncLabel();
-    chip.addEventListener('click', () => {{
+  function syncToolbar() {{
+    const bar = document.getElementById('roomst-bar');
+    if (!bar) return;
+    bar.setAttribute('data-cam-mode', cam.mode);
+    const minBtn = document.getElementById('roomst-btn-min');
+    const frzBtn = document.getElementById('roomst-btn-freeze');
+    const gifBtn = document.getElementById('roomst-btn-gif');
+    if (minBtn) {{
+      minBtn.textContent = prefs.minimalMode ? 'Minimal' : 'Estándar';
+      minBtn.setAttribute('data-active', String(prefs.minimalMode));
+    }}
+    if (frzBtn) {{
+      frzBtn.textContent = cam.mode === 'freeze' ? '❄️ Congelada' : '❄️ Congelar';
+      frzBtn.setAttribute('data-active', String(cam.mode === 'freeze'));
+    }}
+    if (gifBtn) {{
+      gifBtn.textContent = cam.mode === 'gif' ? '🎞️ GIF ON' : '🎞️ GIF';
+      gifBtn.setAttribute('data-active', String(cam.mode === 'gif'));
+    }}
+  }}
+
+  function ensureToolbar() {{
+    if (!document.body || document.getElementById('roomst-bar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'roomst-bar';
+
+    const minBtn = document.createElement('button');
+    minBtn.id = 'roomst-btn-min';
+    minBtn.type = 'button';
+    minBtn.title = 'Alt+M: alternar Vista limpia';
+    minBtn.addEventListener('click', () => {{
       prefs.minimalMode = !prefs.minimalMode;
       applyMinimalStyle(prefs.minimalMode);
-      syncLabel();
+      syncToolbar();
     }});
-    document.body.appendChild(chip);
+
+    const frzBtn = document.createElement('button');
+    frzBtn.id = 'roomst-btn-freeze';
+    frzBtn.type = 'button';
+    frzBtn.title = 'Alt+F: congelar / descongelar cámara';
+    frzBtn.addEventListener('click', toggleFreeze);
+
+    const gifBtn = document.createElement('button');
+    gifBtn.id = 'roomst-btn-gif';
+    gifBtn.type = 'button';
+    gifBtn.title = 'Alt+G: activar / quitar GIF en bucle';
+    gifBtn.addEventListener('click', () => {{ void toggleGifMode(); }});
+
+    const pickBtn = document.createElement('button');
+    pickBtn.id = 'roomst-btn-pick';
+    pickBtn.type = 'button';
+    pickBtn.textContent = '📂';
+    pickBtn.title = 'Cargar otro archivo .gif o .webp';
+    pickBtn.addEventListener('click', () => {{ ensureGifFileInput().click(); }});
+
+    bar.append(minBtn, frzBtn, gifBtn, pickBtn);
+    document.body.appendChild(bar);
+    syncToolbar();
   }}
 
   window.addEventListener('keydown', (e) => {{
-    if (e.altKey && (e.key === 'm' || e.key === 'M')) {{
+    if (!e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'm') {{
       prefs.minimalMode = !prefs.minimalMode;
       applyMinimalStyle(prefs.minimalMode);
-      const chip = document.getElementById('roomst-chip');
-      if (chip) {{
-        chip.textContent = prefs.minimalMode ? 'Roomst · Minimal' : 'Roomst · Estándar';
-      }}
+      syncToolbar();
+    }} else if (k === 'f') {{
+      e.preventDefault();
+      toggleFreeze();
+    }} else if (k === 'g') {{
+      e.preventDefault();
+      void toggleGifMode();
     }}
   }});
 
@@ -515,7 +1067,7 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
 
   function applyPreJoinPrefs() {{
     if (prefs.minimalMode) applyMinimalStyle(true);
-    ensureChip();
+    ensureToolbar();
 
     if (!appliedAudioPref) {{
       const micBtn = document.querySelector('button[aria-label*="Mute" i], button[aria-label*="Silenciar" i]');
@@ -535,11 +1087,11 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
 
   const boot = () => {{
     applyMinimalStyle(prefs.minimalMode);
-    ensureChip();
+    ensureToolbar();
     const timer = setInterval(() => {{
       attempts += 1;
       applyPreJoinPrefs();
-      if ((appliedAudioPref && appliedVideoPref && document.getElementById('roomst-chip')) || attempts >= 50) {{
+      if ((appliedAudioPref && appliedVideoPref && document.getElementById('roomst-bar')) || attempts >= 50) {{
         clearInterval(timer);
       }}
     }}, 500);
@@ -554,6 +1106,7 @@ fn build_meeting_init_script(options: &MeetingWindowOptions) -> String {
         minimal = minimal,
         mute_audio = mute_audio,
         mute_video = mute_video,
+        loop_json = loop_json,
     )
 }
 
@@ -575,7 +1128,8 @@ async fn open_meeting_window(
         let _ = existing.close();
     }
 
-    let init_script = build_meeting_init_script(&options);
+    let stored_loop = load_stored_camera_loop(&app);
+    let init_script = build_meeting_init_script(&options, stored_loop.as_ref());
     let app_handle = app.clone();
 
     let window = WebviewWindowBuilder::new(&app, "meeting", WebviewUrl::External(parsed))
@@ -710,6 +1264,10 @@ pub fn run() {
             get_engine_settings,
             set_engine_settings,
             restart_app,
+            get_camera_loop_info,
+            save_camera_loop,
+            clear_camera_loop,
+            export_gif_to_downloads,
             take_pending_launch_url
         ])
         .run(tauri::generate_context!())
@@ -718,7 +1276,10 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_webview2_args, extract_zoom_arg, is_allowed_zoom_host, EngineSettings};
+    use super::{
+        build_webview2_args, extract_zoom_arg, is_allowed_loop_mime, is_allowed_zoom_host,
+        EngineSettings,
+    };
 
     #[test]
     fn builds_expected_webview2_flags() {
@@ -763,5 +1324,8 @@ mod tests {
         assert_eq!(extract_zoom_arg(["--foo", "https://example.com/j/1234567890"]), None);
         assert!(!is_allowed_zoom_host("notzoom.us"));
         assert!(is_allowed_zoom_host("us06web.zoom.us"));
+        assert!(is_allowed_loop_mime("image/gif"));
+        assert!(is_allowed_loop_mime("image/webp"));
+        assert!(!is_allowed_loop_mime("image/png"));
     }
 }

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { recordVideoToGif, uint8ToBase64 } from "./gifRecorder";
 import {
   buildZoomWebClientUrl,
   formatMeetingId,
@@ -42,6 +43,13 @@ interface EngineSettingsResponse {
   activeFlags: string;
 }
 
+interface CameraLoopInfo {
+  hasLoop: boolean;
+  mimeType: string | null;
+  sizeBytes: number;
+  dataUrl: string | null;
+}
+
 const ROOMS_KEY = "roomst.savedRooms.v1";
 const PREFS_KEY = "roomst.prefs.v1";
 
@@ -72,6 +80,26 @@ const protocolRepairBtn = document.getElementById("protocol-repair-btn") as HTML
 
 const settingsToggleBtn = document.getElementById("settings-toggle-btn") as HTMLButtonElement;
 const settingsDrawer = document.getElementById("settings-drawer") as HTMLElement;
+const cameraToggleBtn = document.getElementById("camera-toggle-btn") as HTMLButtonElement;
+const cameraDrawer = document.getElementById("camera-drawer") as HTMLElement;
+const loopBadgeDot = document.getElementById("loop-badge-dot") as HTMLSpanElement;
+const importGifInput = document.getElementById("import-gif-input") as HTMLInputElement;
+const importGifBtn = document.getElementById("import-gif-btn") as HTMLButtonElement;
+const savedLoopCard = document.getElementById("saved-loop-card") as HTMLDivElement;
+const savedLoopImg = document.getElementById("saved-loop-img") as HTMLImageElement;
+const savedLoopMeta = document.getElementById("saved-loop-meta") as HTMLDivElement;
+const exportLoopBtn = document.getElementById("export-loop-btn") as HTMLButtonElement;
+const clearLoopBtn = document.getElementById("clear-loop-btn") as HTMLButtonElement;
+const recPreview = document.getElementById("rec-preview") as HTMLVideoElement;
+const recPlaceholder = document.getElementById("rec-placeholder") as HTMLDivElement;
+const openCamBtn = document.getElementById("open-cam-btn") as HTMLButtonElement;
+const recControls = document.getElementById("rec-controls") as HTMLDivElement;
+const recDuration = document.getElementById("rec-duration") as HTMLSelectElement;
+const recBoomerang = document.getElementById("rec-boomerang") as HTMLInputElement;
+const recProgressWrap = document.getElementById("rec-progress-wrap") as HTMLDivElement;
+const recProgressBar = document.getElementById("rec-progress-bar") as HTMLDivElement;
+const startRecBtn = document.getElementById("start-rec-btn") as HTMLButtonElement;
+const closeCamBtn = document.getElementById("close-cam-btn") as HTMLButtonElement;
 const switchOcclusion = document.getElementById("switch-occlusion") as HTMLButtonElement;
 const switchGpuAccel = document.getElementById("switch-gpu-accel") as HTMLButtonElement;
 const restartBanner = document.getElementById("restart-banner") as HTMLDivElement;
@@ -92,6 +120,8 @@ let engineSettings: EngineSettings = {
   preventOcclusionThrottle: true,
   hardwareVideoAccel: true,
 };
+let recorderStream: MediaStream | null = null;
+let lastRecordedBytes: Uint8Array | null = null;
 let toastTimer: number | null = null;
 let lastParsed: ParsedZoomInput | null = null;
 
@@ -333,6 +363,71 @@ async function updateEngineSettings(next: EngineSettings): Promise<void> {
   }
 }
 
+function renderLoopInfo(info: CameraLoopInfo): void {
+  loopBadgeDot.classList.toggle("hidden", !info.hasLoop);
+  loopBadgeDot.classList.toggle("status-live", info.hasLoop);
+  if (!info.hasLoop || !info.dataUrl) {
+    savedLoopCard.classList.add("hidden");
+    savedLoopImg.removeAttribute("src");
+    exportLoopBtn.classList.add("hidden");
+    return;
+  }
+
+  savedLoopImg.src = info.dataUrl;
+  const kb = Math.max(1, Math.round(info.sizeBytes / 1024));
+  const typeLabel = info.mimeType === "image/webp" ? "WebP animado" : "GIF89a";
+  savedLoopMeta.textContent = `${typeLabel} · ${kb} KB`;
+  exportLoopBtn.classList.toggle("hidden", info.mimeType !== "image/gif");
+  savedLoopCard.classList.remove("hidden");
+}
+
+async function refreshLoopInfo(): Promise<void> {
+  try {
+    const info = await invoke<CameraLoopInfo>("get_camera_loop_info");
+    renderLoopInfo(info);
+  } catch {
+    // Plain browser preview outside Tauri
+  }
+}
+
+function stopRecorderCamera(): void {
+  if (recorderStream) {
+    for (const t of recorderStream.getTracks()) {
+      t.stop();
+    }
+    recorderStream = null;
+  }
+  recPreview.srcObject = null;
+  recPreview.classList.add("hidden");
+  recControls.classList.add("hidden");
+  recPlaceholder.classList.remove("hidden");
+}
+
+async function openRecorderCamera(): Promise<void> {
+  if (recorderStream) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 360 } },
+      audio: false,
+    });
+    recorderStream = stream;
+    recPreview.srcObject = stream;
+    await recPreview.play();
+    recPlaceholder.classList.add("hidden");
+    recPreview.classList.remove("hidden");
+    recControls.classList.remove("hidden");
+  } catch (err) {
+    showError(`No se pudo abrir la cámara para grabar: ${String(err)}`);
+  }
+}
+
+function base64ToUint8(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 function renderRooms(): void {
   const rooms = loadRooms();
   roomsCount.textContent = String(rooms.length);
@@ -508,6 +603,121 @@ settingsToggleBtn.addEventListener("click", () => {
   const expanded = settingsToggleBtn.getAttribute("aria-expanded") === "true";
   settingsToggleBtn.setAttribute("aria-expanded", String(!expanded));
   settingsDrawer.classList.toggle("hidden", expanded);
+  if (!expanded) {
+    cameraToggleBtn.setAttribute("aria-expanded", "false");
+    cameraDrawer.classList.add("hidden");
+    stopRecorderCamera();
+  }
+});
+
+cameraToggleBtn.addEventListener("click", () => {
+  const expanded = cameraToggleBtn.getAttribute("aria-expanded") === "true";
+  cameraToggleBtn.setAttribute("aria-expanded", String(!expanded));
+  cameraDrawer.classList.toggle("hidden", expanded);
+  if (!expanded) {
+    settingsToggleBtn.setAttribute("aria-expanded", "false");
+    settingsDrawer.classList.add("hidden");
+  } else {
+    stopRecorderCamera();
+  }
+});
+
+openCamBtn.addEventListener("click", () => {
+  void openRecorderCamera();
+});
+
+closeCamBtn.addEventListener("click", stopRecorderCamera);
+
+importGifBtn.addEventListener("click", () => {
+  importGifInput.click();
+});
+
+importGifInput.addEventListener("change", async () => {
+  const file = importGifInput.files?.[0];
+  importGifInput.value = "";
+  if (!file) return;
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const mime =
+      file.type === "image/webp" || file.name.toLowerCase().endsWith(".webp")
+        ? "image/webp"
+        : "image/gif";
+    const info = await invoke<CameraLoopInfo>("save_camera_loop", {
+      mimeType: mime,
+      dataBase64: uint8ToBase64(buf),
+      sizeBytes: buf.byteLength,
+    });
+    lastRecordedBytes = mime === "image/gif" ? buf : null;
+    renderLoopInfo(info);
+    showToast("Loop guardado. Disponible con Alt+G dentro de tus reuniones.");
+  } catch (err) {
+    showError(`No se pudo importar el archivo: ${String(err)}`);
+  }
+});
+
+startRecBtn.addEventListener("click", async () => {
+  if (!recorderStream) return;
+  startRecBtn.disabled = true;
+  closeCamBtn.disabled = true;
+  recProgressBar.style.width = "0%";
+  recProgressWrap.classList.remove("hidden");
+
+  try {
+    const durationSeconds = Number(recDuration.value) || 3;
+    const result = await recordVideoToGif({
+      video: recPreview,
+      durationSeconds,
+      boomerang: recBoomerang.checked,
+      onProgress: (fraction, phase) => {
+        const pct = phase === "capture" ? fraction * 80 : 80 + fraction * 20;
+        recProgressBar.style.width = `${Math.round(pct)}%`;
+      },
+    });
+    lastRecordedBytes = result.bytes;
+    const info = await invoke<CameraLoopInfo>("save_camera_loop", {
+      mimeType: "image/gif",
+      dataBase64: result.base64,
+      sizeBytes: result.bytes.byteLength,
+    });
+    renderLoopInfo(info);
+    stopRecorderCamera();
+    showToast(`GIF grabado (${result.frameCount} cuadros) y listo para usar con Alt+G.`);
+  } catch (err) {
+    showError(`Error grabando GIF: ${String(err)}`);
+  } finally {
+    startRecBtn.disabled = false;
+    closeCamBtn.disabled = false;
+    recProgressWrap.classList.add("hidden");
+  }
+});
+
+exportLoopBtn.addEventListener("click", async () => {
+  try {
+    let bytes = lastRecordedBytes;
+    if (!bytes && savedLoopImg.src.startsWith("data:image/gif;base64,")) {
+      bytes = base64ToUint8(savedLoopImg.src.split(",")[1] ?? "");
+    }
+    if (!bytes) return;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const savedPath = await invoke<string>("export_gif_to_downloads", {
+      bytes: Array.from(bytes),
+      filename: `roomst-loop-${stamp}.gif`,
+    });
+    showToast(`GIF guardado en ${savedPath}`);
+  } catch (err) {
+    showError(`No se pudo exportar el GIF: ${String(err)}`);
+  }
+});
+
+clearLoopBtn.addEventListener("click", async () => {
+  try {
+    lastRecordedBytes = null;
+    const info = await invoke<CameraLoopInfo>("clear_camera_loop");
+    renderLoopInfo(info);
+    showToast("Loop eliminado.");
+  } catch (err) {
+    showError(`No se pudo quitar el loop: ${String(err)}`);
+  }
 });
 
 switchOcclusion.addEventListener("click", () => {
@@ -557,6 +767,7 @@ async function init(): Promise<void> {
       invoke<boolean>("is_meeting_window_open"),
       refreshProtocolStatus(),
       refreshEngineSettings(),
+      refreshLoopInfo(),
     ]);
     meetingPill.classList.toggle("hidden", !active);
 
