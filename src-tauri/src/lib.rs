@@ -11,6 +11,12 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 const PROTOCOL_SCHEMES: [&str; 2] = ["zoommtg", "zoomus"];
 const APP_IDENTIFIER: &str = "com.roomst.zoomlight";
 const MAX_LOOP_BASE64_LEN: usize = 20 * 1024 * 1024;
+const MAX_BLUR_ASSET_BYTES: usize = 32 * 1024 * 1024;
+const BLUR_ASSET_NAMES: [&str; 3] = [
+    "vision_wasm_internal.js",
+    "vision_wasm_internal.wasm",
+    "selfie_segmenter.tflite",
+];
 
 struct PendingLaunchUrl(Mutex<Option<String>>);
 
@@ -535,6 +541,69 @@ fn export_gif_to_downloads(app: AppHandle, bytes: Vec<u8>, filename: String) -> 
     fs::write(&target_path, bytes)
         .map_err(|e| format!("Error guardando el GIF: {e}"))?;
     Ok(target_path.to_string_lossy().into_owned())
+}
+
+fn is_allowed_blur_asset(name: &str) -> bool {
+    BLUR_ASSET_NAMES.contains(&name)
+}
+
+fn blur_assets_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| format!("No se pudo localizar app_local_data_dir: {e}"))?;
+    Ok(dir.join("blur_assets"))
+}
+
+#[tauri::command]
+fn has_blur_assets(app: AppHandle) -> bool {
+    let Ok(dir) = blur_assets_dir(&app) else {
+        return false;
+    };
+    BLUR_ASSET_NAMES
+        .iter()
+        .all(|name| dir.join(name).is_file())
+}
+
+#[tauri::command]
+fn get_blur_asset(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    if !is_allowed_blur_asset(&name) {
+        return Err("Recurso de blur no permitido.".into());
+    }
+    let path = blur_assets_dir(&app)?.join(&name);
+    let bytes = fs::read(&path)
+        .map_err(|e| format!("No se pudo leer el recurso de blur {name}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn save_blur_asset(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let name = request
+        .headers()
+        .get("x-asset-name")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .ok_or_else(|| "Falta cabecera x-asset-name.".to_string())?;
+    if !is_allowed_blur_asset(&name) {
+        return Err("Nombre de recurso de blur inválido.".into());
+    }
+
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(raw) => raw.as_slice(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err("Se esperaba un cuerpo binario para el recurso de blur.".into());
+        }
+    };
+    if bytes.is_empty() || bytes.len() > MAX_BLUR_ASSET_BYTES {
+        return Err("Tamaño de recurso de blur fuera de rango.".into());
+    }
+
+    let dir = blur_assets_dir(&app)?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("No se pudo crear carpeta blur_assets: {e}"))?;
+    fs::write(dir.join(&name), bytes)
+        .map_err(|e| format!("No se pudo guardar {name}: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1293,6 +1362,9 @@ pub fn run() {
             save_camera_loop,
             clear_camera_loop,
             export_gif_to_downloads,
+            has_blur_assets,
+            get_blur_asset,
+            save_blur_asset,
             take_pending_launch_url
         ])
         .run(tauri::generate_context!())
@@ -1302,8 +1374,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_webview2_args, extract_zoom_arg, is_allowed_loop_mime, is_allowed_zoom_host,
-        EngineSettings,
+        build_webview2_args, extract_zoom_arg, is_allowed_blur_asset, is_allowed_loop_mime,
+        is_allowed_zoom_host, EngineSettings,
     };
 
     #[test]
@@ -1352,5 +1424,7 @@ mod tests {
         assert!(is_allowed_loop_mime("image/gif"));
         assert!(is_allowed_loop_mime("image/webp"));
         assert!(!is_allowed_loop_mime("image/png"));
+        assert!(is_allowed_blur_asset("selfie_segmenter.tflite"));
+        assert!(!is_allowed_blur_asset("../secret.txt"));
     }
 }

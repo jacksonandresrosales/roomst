@@ -1,7 +1,7 @@
 import { encodeAnimatedGif, type GifFrameInput } from "./gifEncoder";
 
 export interface RecordGifOptions {
-  video: HTMLVideoElement;
+  source: HTMLVideoElement | HTMLCanvasElement;
   durationSeconds: number;
   boomerang: boolean;
   fps?: number;
@@ -32,7 +32,7 @@ export function uint8ToBase64(bytes: Uint8Array): string {
  */
 export async function recordVideoToGif(options: RecordGifOptions): Promise<RecordedGifResult> {
   const {
-    video,
+    source,
     durationSeconds,
     boomerang,
     fps = 12,
@@ -41,7 +41,7 @@ export async function recordVideoToGif(options: RecordGifOptions): Promise<Recor
     onProgress,
   } = options;
 
-  if (video.readyState < 2) {
+  if (source instanceof HTMLVideoElement && source.readyState < 2) {
     throw new Error("La cámara aún no está lista.");
   }
 
@@ -57,8 +57,8 @@ export async function recordVideoToGif(options: RecordGifOptions): Promise<Recor
   const totalFrames = Math.max(4, Math.round(durationSeconds * fps));
   const captured: GifFrameInput[] = [];
 
-  const sw = video.videoWidth || width;
-  const sh = video.videoHeight || height;
+  const sw = source instanceof HTMLVideoElement ? source.videoWidth || width : source.width || width;
+  const sh = source instanceof HTMLVideoElement ? source.videoHeight || height : source.height || height;
   const scale = Math.max(width / sw, height / sh);
   const rw = sw * scale;
   const rh = sh * scale;
@@ -66,7 +66,7 @@ export async function recordVideoToGif(options: RecordGifOptions): Promise<Recor
   const dy = (height - rh) * 0.5;
 
   for (let i = 0; i < totalFrames; i++) {
-    ctx.drawImage(video, dx, dy, rw, rh);
+    ctx.drawImage(source, dx, dy, rw, rh);
     const imgData = ctx.getImageData(0, 0, width, height);
     captured.push({ rgba: imgData.data, delayMs });
     onProgress?.((i + 1) / totalFrames, "capture");

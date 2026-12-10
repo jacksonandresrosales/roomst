@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { BackgroundBlurProcessor } from "./backgroundBlur";
 import { recordVideoToGif, uint8ToBase64 } from "./gifRecorder";
 import {
   buildZoomWebClientUrl,
@@ -95,8 +96,12 @@ const recCameraSelect = document.getElementById("rec-camera-select") as HTMLSele
 const camPreviewToggleBtn = document.getElementById("cam-preview-toggle-btn") as HTMLButtonElement;
 const recorderBox = document.getElementById("recorder-box") as HTMLDivElement;
 const recPreview = document.getElementById("rec-preview") as HTMLVideoElement;
+const recBlurCanvas = document.getElementById("rec-blur-canvas") as HTMLCanvasElement;
+const recBlurStatus = document.getElementById("rec-blur-status") as HTMLDivElement;
 const recDuration = document.getElementById("rec-duration") as HTMLSelectElement;
 const recBoomerang = document.getElementById("rec-boomerang") as HTMLInputElement;
+const recBlurToggle = document.getElementById("rec-blur-toggle") as HTMLInputElement;
+const recBlurStrength = document.getElementById("rec-blur-strength") as HTMLSelectElement;
 const recProgressWrap = document.getElementById("rec-progress-wrap") as HTMLDivElement;
 const recProgressBar = document.getElementById("rec-progress-bar") as HTMLDivElement;
 const startRecBtn = document.getElementById("start-rec-btn") as HTMLButtonElement;
@@ -121,6 +126,7 @@ let engineSettings: EngineSettings = {
   hardwareVideoAccel: true,
 };
 let recorderStream: MediaStream | null = null;
+let blurProcessor: BackgroundBlurProcessor | null = null;
 let lastRecordedBytes: Uint8Array | null = null;
 let toastTimer: number | null = null;
 let lastParsed: ParsedZoomInput | null = null;
@@ -450,7 +456,60 @@ async function refreshCameraDevices(): Promise<void> {
   }
 }
 
+function stopBlurEffect(): void {
+  if (blurProcessor) {
+    blurProcessor.dispose();
+    blurProcessor = null;
+  }
+  recBlurCanvas.classList.add("hidden");
+  recPreview.classList.remove("hidden");
+  recBlurStatus.classList.add("hidden");
+}
+
+async function applyRecorderBlurState(): Promise<void> {
+  const enabled = recBlurToggle.checked;
+  recBlurStrength.classList.toggle("hidden", !enabled);
+
+  if (!enabled || !recorderStream) {
+    stopBlurEffect();
+    return;
+  }
+
+  recBlurToggle.disabled = true;
+  startRecBtn.disabled = true;
+  recBlurStatus.textContent = "Cargando desenfoque de fondo…";
+  recBlurStatus.classList.remove("hidden");
+
+  try {
+    if (!blurProcessor) {
+      const { BackgroundBlurProcessor: BlurCtor } = await import("./backgroundBlur");
+      blurProcessor = new BlurCtor();
+      await blurProcessor.init((msg) => {
+        recBlurStatus.textContent = msg;
+      });
+    }
+    if (!recBlurToggle.checked || !recorderStream) {
+      stopBlurEffect();
+      return;
+    }
+    blurProcessor.setBlurStrength(Number(recBlurStrength.value) || 14);
+    blurProcessor.start(recPreview, recBlurCanvas);
+    recPreview.classList.add("hidden");
+    recBlurCanvas.classList.remove("hidden");
+    recBlurStatus.classList.add("hidden");
+  } catch (err) {
+    recBlurToggle.checked = false;
+    recBlurStrength.classList.add("hidden");
+    stopBlurEffect();
+    showError(`No se pudo activar el fondo blur: ${String(err)}`);
+  } finally {
+    recBlurToggle.disabled = false;
+    startRecBtn.disabled = false;
+  }
+}
+
 function stopRecorderCamera(): void {
+  stopBlurEffect();
   if (recorderStream) {
     for (const t of recorderStream.getTracks()) {
       t.stop();
@@ -487,6 +546,9 @@ async function openRecorderCamera(): Promise<void> {
       savePrefs();
     }
     await refreshCameraDevices();
+    if (recBlurToggle.checked) {
+      await applyRecorderBlurState();
+    }
   } catch (err) {
     showError(`No se pudo abrir la cámara seleccionada: ${String(err)}`);
   }
@@ -710,6 +772,14 @@ recCameraSelect.addEventListener("change", () => {
   }
 });
 
+recBlurToggle.addEventListener("change", () => {
+  void applyRecorderBlurState();
+});
+
+recBlurStrength.addEventListener("change", () => {
+  blurProcessor?.setBlurStrength(Number(recBlurStrength.value) || 14);
+});
+
 if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
   navigator.mediaDevices.addEventListener("devicechange", () => {
     void refreshCameraDevices();
@@ -753,8 +823,12 @@ startRecBtn.addEventListener("click", async () => {
 
   try {
     const durationSeconds = Number(recDuration.value) || 3;
+    const captureSource =
+      recBlurToggle.checked && !recBlurCanvas.classList.contains("hidden")
+        ? recBlurCanvas
+        : recPreview;
     const result = await recordVideoToGif({
-      video: recPreview,
+      source: captureSource,
       durationSeconds,
       boomerang: recBoomerang.checked,
       onProgress: (fraction, phase) => {

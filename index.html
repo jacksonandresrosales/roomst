@@ -232,6 +232,8 @@
         <div id="recorder-box" class="recorder-box hidden">
           <div class="recorder-stage">
             <video id="rec-preview" class="rec-video" muted playsinline autoplay></video>
+            <canvas id="rec-blur-canvas" class="rec-video hidden"></canvas>
+            <div id="rec-blur-status" class="rec-blur-status hidden"></div>
           </div>
 
           <div class="rec-controls">
@@ -247,8 +249,19 @@
 
               <label class="rec-check">
                 <input id="rec-boomerang" type="checkbox" checked />
-                <span>Boomerang (loop suave)</span>
+                <span>Boomerang</span>
               </label>
+
+              <label class="rec-check">
+                <input id="rec-blur-toggle" type="checkbox" />
+                <span>Fondo blur</span>
+              </label>
+
+              <select id="rec-blur-strength" class="rec-select hidden" aria-label="Intensidad de blur">
+                <option value="8">Suave</option>
+                <option value="14" selected>Normal</option>
+                <option value="22">Fuerte</option>
+              </select>
 
               <button id="start-rec-btn" type="button" class="btn-primary btn-record">Grabar GIF</button>
             </div>

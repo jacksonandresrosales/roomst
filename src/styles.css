@@ -270,6 +270,21 @@ body {
   transform: scaleX(-1);
 }
 
+.rec-blur-status {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.85);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  z-index: 2;
+}
+
 .rec-controls {
   display: flex;
   flex-direction: column;
