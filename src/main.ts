@@ -670,6 +670,20 @@ function renderRooms(): void {
     row.setAttribute("role", "button");
     row.setAttribute("aria-label", `Entrar a ${room.label}`);
 
+    const left = document.createElement("div");
+    left.className = "room-left";
+
+    const avatar = document.createElement("div");
+    avatar.className = "room-avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    const initials = room.label
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0] ?? "")
+      .join("") || "Z";
+    avatar.textContent = initials;
+
     const meta = document.createElement("div");
     meta.className = "room-meta";
 
@@ -682,6 +696,7 @@ function renderRooms(): void {
     sub.textContent = `${formatMeetingId(room.meetingId)}${room.passcode ? " · con código" : ""}`;
 
     meta.append(title, sub);
+    left.append(avatar, meta);
 
     const actions = document.createElement("div");
     actions.className = "room-actions";
@@ -720,7 +735,7 @@ function renderRooms(): void {
     });
 
     actions.append(enterBtn, delBtn);
-    row.append(meta, actions);
+    row.append(left, actions);
     roomsList.appendChild(row);
   }
 }
