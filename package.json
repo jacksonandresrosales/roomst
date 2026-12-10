@@ -1,6 +1,6 @@
 {
   "name": "roomst",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Lightweight Zoom desktop client powered by Tauri v2 and Edge WebView2",
   "type": "module",

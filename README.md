@@ -13,7 +13,7 @@ Entra a reuniones reales de Zoom con lo justo y necesario: un solo ejecutable po
 </a>
 &nbsp;
 <a href="https://github.com/jacksonandresrosales/roomst/releases/latest">
-  <img src="https://img.shields.io/badge/VER_NOTAS_DEL_RELEASE-v0.2.0-1e293b?style=for-the-badge&logo=github&logoColor=white" alt="Ver notas del release" />
+  <img src="https://img.shields.io/badge/VER_NOTAS_DEL_RELEASE-v0.3.0-1e293b?style=for-the-badge&logo=github&logoColor=white" alt="Ver notas del release" />
 </a>
 
 <br />
@@ -70,10 +70,10 @@ Entra a reuniones reales de Zoom con lo justo y necesario: un solo ejecutable po
 
 ## Funciones principales
 
-- **Lanzador minimalista y rápido**
-  - Pega enlaces `https://*.zoom.us/j/...`, `/w/...`, `/wc/...`, `zoommtg://...`, `zoomus://...` o un ID de 9 a 11 dígitos.
-  - Detecta automáticamente el ID, subdominio y código de acceso (`pwd`).
-  - Guarda tus salas frecuentes localmente para entrar en un clic.
+- **Nuevo diseño Daylight Paper (Claro, Oscuro y Auto)**
+  - Interfaz minimalista inspirada en Apple con ventana amplia (`920×680`), pestañas flotantes (**Salas · Cámara HD · Ajustes**) y conmutador instantáneo Claro / Oscuro sin costo extra de RAM.
+  - Pega enlaces `https://*.zoom.us/j/...`, `/w/...`, `/wc/...`, `zoommtg://...`, `zoomus://...` o un ID de 9 a 11 dígitos con detección automática del código de acceso (`pwd`).
+  - Bento de salas guardadas para entrar en un clic + tarjeta rápida de Cámara Virtual 24fps HD.
   - Preferencias rápidas antes de entrar: **Micrófono silenciado**, **Sin cámara** y **Vista limpia**.
 
 - **Intercepta enlaces de Zoom directo hacia Roomst**
