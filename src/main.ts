@@ -67,7 +67,6 @@ const tabBtnSettings = document.getElementById("tab-btn-settings") as HTMLButton
 const tabRooms = document.getElementById("tab-rooms") as HTMLElement;
 const tabCamera = document.getElementById("tab-camera") as HTMLElement;
 const tabSettings = document.getElementById("tab-settings") as HTMLElement;
-const loopBadgeDot = document.getElementById("loop-badge-dot") as HTMLSpanElement;
 
 const themeToggleBtn = document.getElementById("theme-toggle-btn") as HTMLButtonElement;
 const themeIconMoon = document.getElementById("theme-icon-moon") as unknown as SVGElement;
@@ -77,7 +76,6 @@ const themeOptDark = document.getElementById("theme-opt-dark") as HTMLButtonElem
 const themeOptAuto = document.getElementById("theme-opt-auto") as HTMLButtonElement;
 
 const protocolPill = document.getElementById("protocol-pill") as HTMLButtonElement;
-const protocolPillDot = document.getElementById("protocol-pill-dot") as HTMLSpanElement;
 const protocolPillText = document.getElementById("protocol-pill-text") as HTMLSpanElement;
 
 /* Meeting Active Pill */
@@ -139,7 +137,6 @@ const exportLoopBtn = document.getElementById("export-loop-btn") as HTMLButtonEl
 const clearLoopBtn = document.getElementById("clear-loop-btn") as HTMLButtonElement;
 
 /* Tab 3: Settings */
-const protocolDot = document.getElementById("protocol-dot") as HTMLSpanElement;
 const protocolDesc = document.getElementById("protocol-desc") as HTMLDivElement;
 const protocolSwitch = document.getElementById("protocol-switch") as HTMLButtonElement;
 const protocolRepairBtn = document.getElementById("protocol-repair-btn") as HTMLButtonElement;
@@ -385,9 +382,7 @@ async function handleIncomingZoomLink(rawLink: string): Promise<void> {
 
 function renderProtocolStatus(status: ProtocolHandlerStatus): void {
   lastProtocolStatus = status;
-  protocolDot.classList.remove("status-live", "status-warn", "status-accent");
-  protocolPillDot.classList.remove("status-live", "status-warn", "status-accent");
-  protocolPill.classList.remove("is-on");
+  protocolPill.classList.remove("is-on", "is-warn");
   protocolRepairBtn.classList.add("hidden");
   exePathMeta.title = status.currentExe;
 
@@ -404,15 +399,12 @@ function renderProtocolStatus(status: ProtocolHandlerStatus): void {
   protocolPill.disabled = false;
 
   if (status.state === "active") {
-    protocolDot.classList.add("status-live");
-    protocolPillDot.classList.add("status-live");
     protocolPill.classList.add("is-on");
     protocolPillText.textContent = "Links: ON";
     protocolSwitch.setAttribute("aria-checked", "true");
     protocolDesc.textContent = "Activo · zoommtg:// y zoomus:// abren directo en Roomst.";
   } else if (status.state === "stale_path") {
-    protocolDot.classList.add("status-warn");
-    protocolPillDot.classList.add("status-warn");
+    protocolPill.classList.add("is-warn");
     protocolPillText.textContent = "Links: Ruta";
     protocolSwitch.setAttribute("aria-checked", "true");
     protocolDesc.textContent = "Apunta a otra copia de Roomst · Pulsa «Actualizar ruta».";
@@ -527,7 +519,6 @@ function dataUrlToBlobUrl(dataUrl: string, fallbackMime: string): string {
 }
 
 function renderLoopInfo(info: CameraLoopInfo): void {
-  loopBadgeDot.classList.toggle("hidden", !info.hasLoop);
   if (!info.hasLoop) {
     bentoLoopStatus.textContent = "Sin loop guardado";
     savedLoopCard.classList.add("hidden");

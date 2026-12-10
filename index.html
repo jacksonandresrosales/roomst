@@ -8,11 +8,11 @@
   </head>
   <body>
     <main class="app">
-      <!-- Top Bar (Persistent across all 3 tabs) -->
+      <!-- Top Bar (macOS-inspired persistent navigation) -->
       <header class="topbar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none">
               <rect x="2.5" y="6" width="12.5" height="12" rx="3" fill="currentColor" />
               <path d="M16.2 9.4L21.5 6.4v11.2l-5.3-3z" fill="currentColor" />
             </svg>
@@ -39,8 +39,7 @@
             aria-selected="false"
             aria-controls="tab-camera"
           >
-            <span>Cámara HD</span>
-            <span id="loop-badge-dot" class="tab-dot hidden" aria-hidden="true"></span>
+            Cámara HD
           </button>
           <button
             id="tab-btn-settings"
@@ -56,7 +55,6 @@
 
         <div class="topbar-right">
           <div id="meeting-pill" class="meeting-pill hidden">
-            <span class="status-dot status-live" aria-hidden="true"></span>
             <button id="focus-meeting-btn" type="button" class="pill-btn" title="Enfocar ventana de reunión">
               En sala
             </button>
@@ -71,7 +69,10 @@
             class="links-pill"
             title="Activar o desactivar intercepción automática de enlaces Zoom"
           >
-            <span id="protocol-pill-dot" class="status-dot" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
             <span id="protocol-pill-text">Links: …</span>
           </button>
 
@@ -82,10 +83,10 @@
             aria-label="Cambiar entre modo claro y modo oscuro"
             title="Cambiar tema (Claro / Oscuro)"
           >
-            <svg id="theme-icon-moon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg id="theme-icon-moon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
-            <svg id="theme-icon-sun" class="hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg id="theme-icon-sun" class="hidden" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4.5" />
               <line x1="12" y1="2" x2="12" y2="4.5" />
               <line x1="12" y1="19.5" x2="12" y2="22" />
@@ -127,7 +128,7 @@
               </div>
               <button id="join-btn" type="submit" class="btn-primary">
                 <span>Entrar</span>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="5" y1="12" x2="19" y2="12" />
                   <polyline points="12 5 19 12 12 19" />
                 </svg>
@@ -136,7 +137,6 @@
 
             <div id="detected-bar" class="detected-bar hidden">
               <div class="detected-info">
-                <span class="status-dot status-accent" aria-hidden="true"></span>
                 <span id="detected-id" class="mono"></span>
                 <span id="detected-meta" class="detected-meta"></span>
               </div>
@@ -157,7 +157,7 @@
 
             <div class="inline-fields-grid">
               <label class="inline-field">
-                <span class="inline-field-lbl">Tu nombre:</span>
+                <span class="inline-field-lbl">Tu nombre</span>
                 <input
                   id="name-input"
                   type="text"
@@ -166,7 +166,7 @@
                 />
               </label>
               <label class="inline-field">
-                <span class="inline-field-lbl">Código de acceso:</span>
+                <span class="inline-field-lbl">Código de acceso</span>
                 <input
                   id="passcode-input"
                   type="text"
@@ -179,17 +179,28 @@
 
             <div class="chips" role="group" aria-label="Preferencias al entrar">
               <button id="chip-mute-audio" type="button" class="chip" aria-pressed="true">
-                <span class="chip-dot" aria-hidden="true"></span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                  <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+                  <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+                  <line x1="12" y1="19" x2="12" y2="23" />
+                </svg>
                 <span>Mic silenciado</span>
               </button>
 
               <button id="chip-mute-video" type="button" class="chip" aria-pressed="false">
-                <span class="chip-dot" aria-hidden="true"></span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
                 <span>Sin cámara</span>
               </button>
 
               <button id="chip-minimal" type="button" class="chip" aria-pressed="true">
-                <span class="chip-dot" aria-hidden="true"></span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3.5" />
+                  <line x1="3" y1="9" x2="21" y2="9" />
+                </svg>
                 <span>Vista limpia</span>
               </button>
             </div>
@@ -215,12 +226,14 @@
               </div>
 
               <div class="cam-bento-preview">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polygon points="23 7 16 12 23 17 23 7" />
-                  <rect x="1" y="5" width="15" height="14" rx="2.5" />
-                </svg>
+                <div class="cam-lens-badge" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="23 7 16 12 23 17 23 7" />
+                    <rect x="1" y="5" width="15" height="14" rx="2.5" />
+                  </svg>
+                </div>
                 <div id="bento-loop-status" class="cam-bento-status">Sin loop guardado</div>
-                <div class="cam-bento-sub">Blur IA bajo demanda</div>
+                <div class="cam-bento-sub">Desenfoque IA bajo demanda</div>
               </div>
             </div>
 
@@ -228,7 +241,9 @@
               <button id="open-camera-studio-btn" type="button" class="cam-bento-btn">
                 Abrir estudio de cámara
               </button>
-              <div class="cam-bento-shortcuts">Alt+F congela · Alt+G loop</div>
+              <div class="cam-bento-shortcuts">
+                <kbd>Alt+F</kbd> congela &nbsp;·&nbsp; <kbd>Alt+G</kbd> loop
+              </div>
             </div>
           </aside>
         </div>
@@ -239,7 +254,7 @@
         <div class="card studio-card">
           <div class="studio-toolbar">
             <label class="camera-select-wrap">
-              <span class="camera-select-label">Cámara:</span>
+              <span class="camera-select-label">Cámara</span>
               <select id="rec-camera-select" class="camera-select" aria-label="Seleccionar cámara">
                 <option value="">Detectando cámaras…</option>
               </select>
@@ -251,12 +266,14 @@
 
           <div class="recorder-stage">
             <div id="recorder-placeholder" class="stage-placeholder">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="23 7 16 12 23 17 23 7" />
-                <rect x="1" y="5" width="15" height="14" rx="2.5" />
-              </svg>
-              <div class="stage-ph-title">Vista previa apagada · 0% CPU</div>
-              <div class="stage-ph-sub">Pulsa «Abrir vista previa» para grabar tu loop HD a 24 fps</div>
+              <div class="cam-lens-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="23 7 16 12 23 17 23 7" />
+                  <rect x="1" y="5" width="15" height="14" rx="2.5" />
+                </svg>
+              </div>
+              <div class="stage-ph-title">Vista previa apagada</div>
+              <div class="stage-ph-sub">0% de consumo hasta que abras la cámara para grabar tu loop HD a 24 fps</div>
             </div>
             <video id="rec-preview" class="rec-video hidden" muted playsinline autoplay></video>
             <canvas id="rec-blur-canvas" class="rec-video hidden"></canvas>
@@ -266,7 +283,7 @@
           <div class="rec-bar">
             <div class="rec-bar-left">
               <label class="rec-select-label">
-                <span>Duración:</span>
+                <span>Duración</span>
                 <select id="rec-duration" class="rec-select">
                   <option value="5" selected>5 seg</option>
                   <option value="8">8 seg</option>
@@ -319,7 +336,7 @@
         </div>
 
         <div id="saved-loop-empty" class="card saved-loop-empty">
-          <span>Aún no tienes un loop guardado. Graba uno con tu cámara o importa un archivo `.webm`, `.gif` o `.webp`.</span>
+          <span>Aún no tienes un loop guardado. Graba uno con tu cámara o importa un archivo .webm, .gif o .webp.</span>
         </div>
       </section>
 
@@ -329,7 +346,7 @@
           <div>
             <div class="settings-label">Apariencia</div>
             <div class="settings-hint">
-              Cambia instantáneamente sin reiniciar ni consumir RAM extra.
+              Cambia instantáneamente sin reiniciar ni consumir RAM adicional.
             </div>
           </div>
           <div class="theme-seg" role="group" aria-label="Selector de tema">
@@ -342,10 +359,7 @@
         <div class="card settings-card">
           <div class="settings-row">
             <div class="settings-copy">
-              <div class="settings-label-row">
-                <span id="protocol-dot" class="status-dot" aria-hidden="true"></span>
-                <span class="settings-label">Abrir enlaces de Zoom directo en Roomst</span>
-              </div>
+              <div class="settings-label">Abrir enlaces de Zoom directo en Roomst</div>
               <div id="protocol-desc" class="settings-hint">Comprobando registro de Windows…</div>
             </div>
             <div class="settings-row-actions">
@@ -390,7 +404,7 @@
             <div class="settings-copy">
               <div class="settings-label">Aceleración GPU de video (H.264)</div>
               <div class="settings-hint">
-                Usa decodificación/codificación por hardware para reducir CPU.
+                Usa decodificación y codificación por hardware para reducir CPU.
               </div>
             </div>
             <button
@@ -422,7 +436,7 @@
         </div>
 
         <div class="footer-strip">
-          <span class="footer-shortcuts">Atajos en sala: Alt+M limpia · Alt+F congela · Alt+G loop</span>
+          <span class="footer-shortcuts">Atajos en sala: <kbd>Alt+M</kbd> limpia · <kbd>Alt+F</kbd> congela · <kbd>Alt+G</kbd> loop</span>
           <span id="exe-path-meta" class="footer-zero" title="">0 MB al cerrar</span>
         </div>
       </section>
