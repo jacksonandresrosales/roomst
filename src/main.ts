@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { BackgroundBlurProcessor } from "./backgroundBlur";
-import { recordVideoToGif, uint8ToBase64 } from "./gifRecorder";
+import { recordVideoToWebmLoop, uint8ToBase64 } from "./gifRecorder";
 import {
   buildZoomWebClientUrl,
   formatMeetingId,
@@ -89,6 +89,7 @@ const importGifInput = document.getElementById("import-gif-input") as HTMLInputE
 const importGifBtn = document.getElementById("import-gif-btn") as HTMLButtonElement;
 const savedLoopCard = document.getElementById("saved-loop-card") as HTMLDivElement;
 const savedLoopImg = document.getElementById("saved-loop-img") as HTMLImageElement;
+const savedLoopVideo = document.getElementById("saved-loop-video") as HTMLVideoElement;
 const savedLoopMeta = document.getElementById("saved-loop-meta") as HTMLDivElement;
 const exportLoopBtn = document.getElementById("export-loop-btn") as HTMLButtonElement;
 const clearLoopBtn = document.getElementById("clear-loop-btn") as HTMLButtonElement;
@@ -99,7 +100,7 @@ const recPreview = document.getElementById("rec-preview") as HTMLVideoElement;
 const recBlurCanvas = document.getElementById("rec-blur-canvas") as HTMLCanvasElement;
 const recBlurStatus = document.getElementById("rec-blur-status") as HTMLDivElement;
 const recDuration = document.getElementById("rec-duration") as HTMLSelectElement;
-const recBoomerang = document.getElementById("rec-boomerang") as HTMLInputElement;
+const recCrossfade = document.getElementById("rec-crossfade") as HTMLInputElement;
 const recBlurToggle = document.getElementById("rec-blur-toggle") as HTMLInputElement;
 const recBlurStrength = document.getElementById("rec-blur-strength") as HTMLSelectElement;
 const recProgressWrap = document.getElementById("rec-progress-wrap") as HTMLDivElement;
@@ -127,7 +128,8 @@ let engineSettings: EngineSettings = {
 };
 let recorderStream: MediaStream | null = null;
 let blurProcessor: BackgroundBlurProcessor | null = null;
-let lastRecordedBytes: Uint8Array | null = null;
+let lastLoopBytes: Uint8Array | null = null;
+let lastLoopMime: string | null = null;
 let toastTimer: number | null = null;
 let lastParsed: ParsedZoomInput | null = null;
 
@@ -388,16 +390,44 @@ function renderLoopInfo(info: CameraLoopInfo): void {
   loopBadgeDot.classList.toggle("status-live", info.hasLoop);
   if (!info.hasLoop || !info.dataUrl) {
     savedLoopCard.classList.add("hidden");
+    savedLoopImg.classList.add("hidden");
     savedLoopImg.removeAttribute("src");
+    savedLoopVideo.classList.add("hidden");
+    savedLoopVideo.pause();
+    savedLoopVideo.removeAttribute("src");
     exportLoopBtn.classList.add("hidden");
+    lastLoopMime = null;
     return;
   }
 
-  savedLoopImg.src = info.dataUrl;
+  lastLoopMime = info.mimeType;
+  const isVideo = info.mimeType?.startsWith("video/") ?? false;
+  if (isVideo) {
+    savedLoopImg.classList.add("hidden");
+    savedLoopImg.removeAttribute("src");
+    savedLoopVideo.src = info.dataUrl;
+    savedLoopVideo.classList.remove("hidden");
+    void savedLoopVideo.play().catch(() => {});
+  } else {
+    savedLoopVideo.classList.add("hidden");
+    savedLoopVideo.pause();
+    savedLoopVideo.removeAttribute("src");
+    savedLoopImg.src = info.dataUrl;
+    savedLoopImg.classList.remove("hidden");
+  }
+
   const kb = Math.max(1, Math.round(info.sizeBytes / 1024));
-  const typeLabel = info.mimeType === "image/webp" ? "WebP animado" : "GIF89a";
+  const typeLabel =
+    info.mimeType === "video/webm"
+      ? "Video HD (WebM)"
+      : info.mimeType === "image/webp"
+        ? "WebP animado"
+        : "GIF89a";
   savedLoopMeta.textContent = `${typeLabel} · ${kb} KB`;
-  exportLoopBtn.classList.toggle("hidden", info.mimeType !== "image/gif");
+  exportLoopBtn.classList.toggle(
+    "hidden",
+    info.mimeType !== "video/webm" && info.mimeType !== "image/gif",
+  );
   savedLoopCard.classList.remove("hidden");
 }
 
@@ -525,8 +555,8 @@ async function openRecorderCamera(): Promise<void> {
   stopRecorderCamera();
   const selectedId = recCameraSelect.value || prefs.preferredCameraId;
   const videoConstraints: MediaTrackConstraints = selectedId
-    ? { deviceId: { exact: selectedId }, width: { ideal: 640 }, height: { ideal: 360 } }
-    : { width: { ideal: 640 }, height: { ideal: 360 } };
+    ? { deviceId: { exact: selectedId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    : { width: { ideal: 1280 }, height: { ideal: 720 } };
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -796,8 +826,10 @@ importGifInput.addEventListener("change", async () => {
   if (!file) return;
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
-    const mime =
-      file.type === "image/webp" || file.name.toLowerCase().endsWith(".webp")
+    const lower = file.name.toLowerCase();
+    const mime = lower.endsWith(".webm") || file.type.startsWith("video/webm")
+      ? "video/webm"
+      : file.type === "image/webp" || lower.endsWith(".webp")
         ? "image/webp"
         : "image/gif";
     const info = await invoke<CameraLoopInfo>("save_camera_loop", {
@@ -805,7 +837,7 @@ importGifInput.addEventListener("change", async () => {
       dataBase64: uint8ToBase64(buf),
       sizeBytes: buf.byteLength,
     });
-    lastRecordedBytes = mime === "image/gif" ? buf : null;
+    lastLoopBytes = mime === "video/webm" || mime === "image/gif" ? buf : null;
     renderLoopInfo(info);
     showToast("Loop guardado. Disponible con Alt+G dentro de tus reuniones.");
   } catch (err) {
@@ -822,31 +854,32 @@ startRecBtn.addEventListener("click", async () => {
   recProgressWrap.classList.remove("hidden");
 
   try {
-    const durationSeconds = Number(recDuration.value) || 3;
+    const durationSeconds = Number(recDuration.value) || 5;
     const captureSource =
       recBlurToggle.checked && !recBlurCanvas.classList.contains("hidden")
         ? recBlurCanvas
         : recPreview;
-    const result = await recordVideoToGif({
+    const result = await recordVideoToWebmLoop({
       source: captureSource,
       durationSeconds,
-      boomerang: recBoomerang.checked,
+      crossfade: recCrossfade.checked,
       onProgress: (fraction, phase) => {
-        const pct = phase === "capture" ? fraction * 80 : 80 + fraction * 20;
+        const pct = phase === "capture" ? fraction * 88 : 88 + fraction * 12;
         recProgressBar.style.width = `${Math.round(pct)}%`;
       },
     });
-    lastRecordedBytes = result.bytes;
+    lastLoopBytes = result.bytes;
     const info = await invoke<CameraLoopInfo>("save_camera_loop", {
-      mimeType: "image/gif",
+      mimeType: result.mimeType,
       dataBase64: result.base64,
       sizeBytes: result.bytes.byteLength,
     });
     renderLoopInfo(info);
     stopRecorderCamera();
-    showToast(`GIF grabado (${result.frameCount} cuadros) y listo para usar con Alt+G.`);
+    const kb = Math.max(1, Math.round(result.bytes.byteLength / 1024));
+    showToast(`Loop HD grabado (${kb} KB). Úsalo en sala con Alt+G.`);
   } catch (err) {
-    showError(`Error grabando GIF: ${String(err)}`);
+    showError(`Error grabando el loop HD: ${String(err)}`);
   } finally {
     startRecBtn.disabled = false;
     camPreviewToggleBtn.disabled = false;
@@ -857,25 +890,27 @@ startRecBtn.addEventListener("click", async () => {
 
 exportLoopBtn.addEventListener("click", async () => {
   try {
-    let bytes = lastRecordedBytes;
-    if (!bytes && savedLoopImg.src.startsWith("data:image/gif;base64,")) {
-      bytes = base64ToUint8(savedLoopImg.src.split(",")[1] ?? "");
+    let bytes = lastLoopBytes;
+    const activeSrc = lastLoopMime?.startsWith("video/") ? savedLoopVideo.src : savedLoopImg.src;
+    if (!bytes && activeSrc.startsWith("data:") && activeSrc.includes(";base64,")) {
+      bytes = base64ToUint8(activeSrc.split(",")[1] ?? "");
     }
     if (!bytes) return;
+    const ext = lastLoopMime === "video/webm" ? "webm" : "gif";
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-    const savedPath = await invoke<string>("export_gif_to_downloads", {
+    const savedPath = await invoke<string>("export_camera_loop_file", {
       bytes: Array.from(bytes),
-      filename: `roomst-loop-${stamp}.gif`,
+      filename: `roomst-loop-${stamp}.${ext}`,
     });
-    showToast(`GIF guardado en ${savedPath}`);
+    showToast(`Archivo guardado en ${savedPath}`);
   } catch (err) {
-    showError(`No se pudo exportar el GIF: ${String(err)}`);
+    showError(`No se pudo exportar el archivo: ${String(err)}`);
   }
 });
 
 clearLoopBtn.addEventListener("click", async () => {
   try {
-    lastRecordedBytes = null;
+    lastLoopBytes = null;
     const info = await invoke<CameraLoopInfo>("clear_camera_loop");
     renderLoopInfo(info);
     showToast("Loop eliminado.");

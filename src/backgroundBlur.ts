@@ -127,9 +127,9 @@ export class BackgroundBlurProcessor {
       if (!this.running || !this.segmenter) return;
 
       if (video.readyState >= 2) {
-        const vw = video.videoWidth || 640;
-        const vh = video.videoHeight || 360;
-        const targetW = 480;
+        const vw = video.videoWidth || 1280;
+        const vh = video.videoHeight || 720;
+        const targetW = Math.min(vw, 960);
         const targetH = Math.max(180, Math.round((vh / vw) * targetW));
         if (outputCanvas.width !== targetW || outputCanvas.height !== targetH) {
           outputCanvas.width = targetW;

@@ -39,7 +39,7 @@
               <polygon points="23 7 16 12 23 17 23 7" />
               <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
             </svg>
-            <span>Cámara / GIF</span>
+            <span>Cámara / Loop</span>
           </button>
 
           <button
@@ -193,17 +193,17 @@
         </div>
       </section>
 
-      <section id="camera-drawer" class="surface camera-drawer hidden" aria-label="Cámara virtual y grabador GIF">
+      <section id="camera-drawer" class="surface camera-drawer hidden" aria-label="Cámara virtual y grabador de loop HD">
         <div class="drawer-head">
           <div>
-            <div class="settings-label">Cámara y loop GIF</div>
+            <div class="settings-label">Cámara y loop HD</div>
             <div class="settings-hint">
-              Elige tu cámara predeterminada, graba un loop o importa un archivo.
+              Elige tu cámara, graba un loop HD real (24 fps, color real) o importa un archivo.
             </div>
           </div>
           <div class="drawer-head-actions">
-            <input id="import-gif-input" type="file" accept="image/gif,image/webp" class="hidden" />
-            <button id="import-gif-btn" type="button" class="btn-secondary">Importar .gif</button>
+            <input id="import-gif-input" type="file" accept="video/webm,image/gif,image/webp" class="hidden" />
+            <button id="import-gif-btn" type="button" class="btn-secondary">Importar archivo</button>
           </div>
         </div>
 
@@ -218,7 +218,8 @@
         </div>
 
         <div id="saved-loop-card" class="saved-loop-card hidden">
-          <img id="saved-loop-img" class="saved-loop-thumb" alt="Vista previa del GIF guardado" />
+          <img id="saved-loop-img" class="saved-loop-thumb hidden" alt="Vista previa del loop guardado" />
+          <video id="saved-loop-video" class="saved-loop-thumb hidden" autoplay loop muted playsinline></video>
           <div class="saved-loop-info">
             <div class="saved-loop-title">Loop guardado en Roomst</div>
             <div id="saved-loop-meta" class="saved-loop-meta"></div>
@@ -241,15 +242,15 @@
               <label class="rec-select-label">
                 <span>Duración</span>
                 <select id="rec-duration" class="rec-select">
-                  <option value="2">2 seg</option>
-                  <option value="3" selected>3 seg</option>
-                  <option value="4">4 seg</option>
+                  <option value="5" selected>5 seg</option>
+                  <option value="8">8 seg</option>
+                  <option value="12">12 seg</option>
                 </select>
               </label>
 
-              <label class="rec-check">
-                <input id="rec-boomerang" type="checkbox" checked />
-                <span>Boomerang</span>
+              <label class="rec-check" title="Disuelve suavemente el final hacia el inicio sin ir en reversa">
+                <input id="rec-crossfade" type="checkbox" checked />
+                <span>Transición suave</span>
               </label>
 
               <label class="rec-check">
@@ -263,7 +264,7 @@
                 <option value="22">Fuerte</option>
               </select>
 
-              <button id="start-rec-btn" type="button" class="btn-primary btn-record">Grabar GIF</button>
+              <button id="start-rec-btn" type="button" class="btn-primary btn-record">Grabar loop HD</button>
             </div>
 
             <div id="rec-progress-wrap" class="rec-progress-wrap hidden">
