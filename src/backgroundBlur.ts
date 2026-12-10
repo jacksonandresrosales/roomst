@@ -18,9 +18,13 @@ async function fetchAndCacheAsset(name: AssetName): Promise<Uint8Array> {
     throw new Error(`No se pudo descargar ${name} (HTTP ${resp.status}).`);
   }
   const buf = new Uint8Array(await resp.arrayBuffer());
-  await invoke("save_blur_asset", buf, {
-    headers: { "x-asset-name": name },
-  });
+  try {
+    await invoke("save_blur_asset", buf, {
+      headers: { "x-asset-name": name },
+    });
+  } catch (err) {
+    console.warn(`Roomst blur cache warning (${name}):`, err);
+  }
   return buf;
 }
 

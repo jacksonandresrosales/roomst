@@ -588,10 +588,23 @@ fn save_blur_asset(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(
         return Err("Nombre de recurso de blur inválido.".into());
     }
 
-    let bytes = match request.body() {
+    let owned_bytes: Vec<u8>;
+    let bytes: &[u8] = match request.body() {
         tauri::ipc::InvokeBody::Raw(raw) => raw.as_slice(),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(arr)) => {
+            let mut parsed = Vec::with_capacity(arr.len());
+            for val in arr {
+                let n = val
+                    .as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(|| "Byte inválido en recurso de blur.".to_string())?;
+                parsed.push(n);
+            }
+            owned_bytes = parsed;
+            owned_bytes.as_slice()
+        }
         tauri::ipc::InvokeBody::Json(_) => {
-            return Err("Se esperaba un cuerpo binario para el recurso de blur.".into());
+            return Err("Formato inesperado para recurso de blur.".into());
         }
     };
     if bytes.is_empty() || bytes.len() > MAX_BLUR_ASSET_BYTES {
